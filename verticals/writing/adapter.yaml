@@ -1,0 +1,6 @@
+domain_id: writing
+domain_name: Writing
+domain_file: verticals/writing/DOMAIN.md
+default_workflow_mode: HYBRID
+enabled_skills: [writing-research-brief, writing-outline-draft, writing-fact-check, writing-editorial-review]
+required_context: [text_type, audience, purpose, length, tone, channel, fact_cutoff, citation_policy]

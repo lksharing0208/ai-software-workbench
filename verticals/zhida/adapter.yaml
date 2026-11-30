@@ -1,0 +1,19 @@
+domain_id: zhida
+domain_name: AI Zhida
+domain_file: verticals/zhida/DOMAIN.md
+default_workflow_mode: HYBRID
+extends_generic_skills:
+  coordinator: ai-rd-workflow
+  requirements: requirement-analysis
+  analysis: project-analysis
+  outline_design: architecture-design
+  detail_design: design-detail
+  design_review: design-review
+  implementation: code-implementation
+  code_review: code-review
+  human_gate: human-gate
+project_adapters:
+  - kunlun-tenant
+  - kunlun-client
+  - pangu-crm-mgt
+  - zhuanxu-assets

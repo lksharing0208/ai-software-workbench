@@ -1,17 +1,23 @@
-# 工作台核心能力复核 · 2026-11-27
+# 工作台能力复核
 
-| 能力 | 已核对的交付与证据 |
-|---|---|
-| 研发路由 | 15 个根级 Skill，含主控、路由和 13 个专项入口。主能力、辅助能力均可定位到实际文件 |
-| 多客户端分发 | 从同一份研发源码生成 1 个 ChatGPT ZIP 和 15 个 Claude 单 Skill ZIP，逐文件核对包内内容；根目录提供 Claude Code 清单 |
-| 行业扩展 | 独立 Codex 插件含五个场景、22 个 Skill、10 个角色配置、四个本地处理脚本，保留原插件 ID 与 MIT 许可 |
-| 行业插件安装 | 空目录安装后运行全套自检；第二次安装新增 0 个文件；既有 AGENTS.md 原文保留；同名内容冲突时预检中止 |
-| 交付与资料治理 | 项目适配、需求到评审与交付、跨会话检查点、在办与归档任务、发布与回滚均有对应入口 |
+本轮基于 GitHub main 的真实目录与文件进行静态盘点和结构调整。未执行本地 Python 校验脚本、客户端原生安装、业务构建、服务联调或 CI/CD。
 
-## 迁移时修正
+| 能力 | 当前设计/文件基线 | 状态 |
+|---|---|---|
+| 通用 Skills | 18 个根级 Skills | 纳入本轮结构 |
+| 金融领域 | 12 个金融 Skills + Adapter/References/Templates/Scripts | 本轮建立 |
+| AI 职达 | Adapter + 通用 Skill 映射 | 本轮归纳 |
+| 法律/写作/短剧 | 各 4 个领域 Skills | 迁移 |
+| 重复通用 Skills | feature-delivery、code-review、test-plan、security-review、release-checklist 等 | 合并至通用主控/审查/测试/交付 |
+| 旧 Codex + DeepSeek 包装 | 独立 plugin manifest、安装器、重复角色和文档 | 领域资产迁移后删除 |
+| 客户端 | ChatGPT、Claude、Codex、Gemini、Antigravity | 提供接入说明；真实客户端能力需分别验证 |
+| 校验/打包 | validate_skills.py、package_clients.py | 已更新；需本地实际运行确认 |
 
-原项目安装器只复制角色、Skill 主文件和根规则。新安装器包含场景规则、提示词、脚本、许可与环境资料，保留既有项目入口，并对冲突返回失败。行情 CSV 校验补充空数据与非有限价格检查。
+Finance 生产边界：数据来源/时间/单位/修订/算法/参数/规则版本可追溯；缺失或冲突 fail-closed；禁止未来函数；账户/账本/风控由可信服务端确定性执行；MCP 不持有交易账本、不执行委托；Frontend 不直连 MCP。AI 专家意见不替代真实交易员对关键规则的确认。
 
-## 验证边界
-
-此次验证覆盖文件、配置、打包、复制安装与本地脚本。真实客户端原生安装、DeepSeek 模型调用、MCP 授权，以及业务项目发布和回滚需要相应的运行环境。五场景插件随其独立目录使用；根级 ChatGPT 与 Claude 分发包覆盖通用研发能力。
+## 未验证项
+- 本地运行 Python 校验和打包脚本。
+- ChatGPT/Claude/Codex 原生 Skill 安装。
+- Gemini/Antigravity 当前模型身份、档位、文件和终端权限。
+- Finance 领域脚本在真实项目测试数据上的行为。
+- 任何业务服务、数据库、行情同步、策略计算、账户操作和生产部署。

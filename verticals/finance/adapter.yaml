@@ -1,0 +1,51 @@
+domain_id: finance
+domain_name: AI Finance Investment
+domain_file: verticals/finance/DOMAIN.md
+skill_root: verticals/finance/skills
+default_workflow_mode: HYBRID
+extends_generic_skills:
+  exploration: project-analysis
+  requirements: requirement-analysis
+  ui_ux: ui-prototype
+  architecture: architecture-design
+  detailed_design: design-detail
+  design_review: design-review
+  implementation: code-implementation
+  code_review: code-review
+  testing: test-design
+  integration: service-integration
+  acceptance: acceptance-review
+  delivery: project-delivery
+enabled_domain_skills:
+  - finance-trader-expert
+  - finance-data-validation
+  - finance-market-research
+  - finance-quant-research
+  - finance-strategy-design
+  - finance-strategy-validation
+  - finance-scenario-risk
+  - finance-portfolio-risk
+  - finance-account-ledger-review
+  - finance-mcp-integration
+  - finance-trade-review
+  - finance-production-readiness
+project_layers:
+  frontend: resolve_from_project_adapter
+  backend: resolve_from_project_adapter
+  mcp_data: resolve_from_project_adapter
+  specs: resolve_from_project_adapter
+mandatory_invariants:
+  - market_data_lineage_and_as_of
+  - point_in_time_correctness
+  - fail_closed_on_missing_stale_conflicting_data
+  - no_frontend_direct_mcp_access
+  - backend_authoritative_for_account_and_risk
+  - no_mcp_account_ledger_or_order_execution
+  - money_precision_idempotency_transaction_and_reconciliation
+  - no_automatic_real_trading
+human_confirmation_required_for:
+  - strategy_rule_or_threshold_changes
+  - account_or_funds_boundary_changes
+  - risk_release_logic_changes
+  - historical_data_rewrite
+  - production_write_or_deployment

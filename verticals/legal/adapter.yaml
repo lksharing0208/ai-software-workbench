@@ -1,0 +1,7 @@
+domain_id: legal
+domain_name: Legal
+domain_file: verticals/legal/DOMAIN.md
+default_workflow_mode: HYBRID
+enabled_skills: [legal-source-research, legal-contract-review, legal-document-diff, legal-risk-memo]
+required_context: [jurisdiction, applicable_date, facts, party_role, document_version, confidentiality]
+human_gate: [high_impact_legal_conclusion, filing, signing, external_notice, sensitive_document_transfer]

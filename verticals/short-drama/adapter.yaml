@@ -1,0 +1,6 @@
+domain_id: short-drama
+domain_name: Short Drama
+domain_file: verticals/short-drama/DOMAIN.md
+default_workflow_mode: HYBRID
+enabled_skills: [drama-concept-development, drama-episode-outline, drama-script-breakdown, drama-continuity-review]
+required_context: [audience, platform, episode_count, runtime, genre, budget, content_limits, rights]

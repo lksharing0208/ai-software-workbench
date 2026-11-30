@@ -460,3 +460,15 @@ UI/UX 设计师负责信息架构和交互，交易员判断页面是否支持�
 - [任务模板](../templates/task.md)、[检查点模板](../templates/checkpoint.md)、[代码审查](../skills/code-review/SKILL.md)、[测试设计](../skills/test-design/SKILL.md)、[项目交付](../skills/project-delivery/SKILL.md)
 - 已安装领域插件：ai-finance-investment-dev / finance-dev-coordinator；ai-zhida-dev-assistant / ai-zhida-dev-workflow。其项目事实与当前执行边界以实际插件和目标项目规范为准。
 - 金融 Adapter 的专业交易员专家 Skill、Trading Domain Pack、PRD/Feature/UI_SPEC/交易员评审及模拟验收文件为本计划建议新增内容；实施前检查金融仓库是否已有等价资料并复用。
+
+
+## 工作台目录落地约定
+
+通用能力在根级 skills/ 单一维护，垂直领域扩展统一位于 verticals/finance/：
+- 通用研发阶段：ai-rd-workflow、requirement-analysis、ui-prototype、architecture-design、design-detail、design-review、code-implementation、code-review、test-design、service-integration、acceptance-review、human-gate、project-delivery。
+- 金融专业能力：verticals/finance/skills/ 下的交易员、数据、量化、策略、风险、账户账本、MCP、交易复盘和生产就绪 Skills。
+- Finance DOMAIN、Adapter、数据契约、项目边界、生产检查清单和交易员评审模板统一放在 verticals/finance/。
+- 项目仓库的真实 Specs、源码、任务和运行证据仍由业务仓库维护；工作台不复制业务代码。
+- AI 职达、法律、写作和短剧通过各自 verticals/<domain>/Adapter 扩展，不复制通用主控。
+
+本目录落地仅建立结构、Skill、Adapter、文档和打包规范；模型调用、服务联调、业务构建、真实行情同步、数据库操作、交易及 CI/CD 均须按任务单授权并单独验证。

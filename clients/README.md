@@ -1,20 +1,25 @@
 # 客户端接入
 
-| 使用环境 | 从哪里开始 | 如何交接 |
+工作台的通用 Skills 源是根目录 skills/；领域包在 verticals/。不同客户端的能力、Skill 发现路径、模型身份和授权不同，不能假定同一 ZIP/配置在所有客户端可直接运行。
+
+| 客户端 | 推荐用途 | 入口与边界 |
 |---|---|---|
-| ChatGPT 网页端 | 在仓库根运行 `python3 scripts/package_clients.py`，使用 `dist/ai-software-workbench-chatgpt.zip` 接入支持该格式的插件环境。也可直接读取根目录 AGENTS.md 与目标 Skill | 提供仓库、提交与任务单。仓库访问取决于连接授权 |
-| Claude 网页端 / Desktop | 同一命令生成 `dist/claude/<skill>.zip`。逐个选择所需 Skill，将 [Project 指令](claude/project-instructions.md)放入项目 | 每个包仅包含一个顶层 Skill 目录。主控与路由需分别启用 |
-| Claude Code | 仓库有根级插件清单与 marketplace。使用下方命令，或在工作区读取 CLAUDE.md | 所有 Skill 均来自根目录 skills/ |
-| Codex / DeepSeek | 从仓库根打开工作区，读取 AGENTS.md。按任务选择 .codex/agents/ 的 explorer、architect、implementer、reviewer、tester | 角色配置与 provider 分开。用 [Worker 报告](../templates/worker-report.md)回传证据 |
-| Gemini / Grok 等网页端 | 将[补充测试](../prompts/test-gaps.md)或[技术核查](../prompts/technical-research.md)提示词与相关材料一起提供 | 回传定位、来源版本、未验证项；由主执行者处理变更 |
+| ChatGPT 网页端 | 需求分析、研究、文档设计、插件可用的 Skills | 使用支持的插件包或直接提供相关 Skill/材料；仓库访问取决于 GitHub 连接授权 |
+| Codex | 本地真实仓库探索、修改、测试和 Review | 需要将选定 Skills 放入仓库级 .agents/skills；打包脚本生成基础 Codex 包 |
+| Claude / Claude Code | 文档、需求、设计、代码与 Skills 工作流 | 兼容客户端按各自方式加载单 Skill；Claude Code 使用根级插件入口 |
+| Gemini 网页端 | 需求/策略/架构/独立分析与审查 | 使用 clients/gemini/README.md 的接力约定；网页端不能读取的源码需通过授权连接或文件提供 |
+| Antigravity | 工作区工程实施、原型、服务联调和测试（以当前实际权限为准） | 使用 clients/antigravity/README.md；模型、文件和终端权限分别核验 |
 
-Claude Code 安装入口
+## 校验与打包
+~~~bash
+python3 scripts/validate_skills.py
+python3 scripts/package_clients.py
+~~~
 
-```text
-/plugin marketplace add lksharing0208/ai-software-workbench
-/plugin install ai-software-workbench@ai-software-workbench
-```
+输出位于本地 dist/：
+- ChatGPT 通用包：仅包含 18 个通用 Skills。
+- Claude：通用 Skills 和垂直 Skills 的单 Skill 包。
+- Codex：根 AGENTS、通用 Agent 配置和 .agents/skills 目录。
+- 垂直领域：按领域独立打包 DOMAIN、Adapter、Skills、References、Templates、Scripts。
 
-[DeepSeek provider](codex/deepseek-provider.example.toml) 与 [GitHub MCP](codex/github-mcp.example.json) 为源项目配置示例。实际模型 ID、传输协议和认证由使用方根据当前运行环境确认。启用连接前单独验证能否读取指定文件。工作台提供指令与配置，模型调用、委派和远端写入由已授权的客户端执行。
-
-Codex 的五类行业场景、安装命令及现有项目冲突处理见[多场景插件](../plugins/codex-deepseek/README.md)。
+GPT_FULL/GEMINI_FULL 需要同一引擎内不同模型对未参与编写的产物独立审查；HYBRID 按任务计划交叉审查。客户端不同不等于模型不同，模型身份不可核验时不得签独立 PASS。API/CLI 访问不等于网页订阅权限。安装 Skills 不会自动连接 GitHub/MCP，也不会获得文件、网络、服务或生产写权限。

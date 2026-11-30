@@ -1,11 +1,15 @@
 # 任务检查点
 
-- 任务 ID、更新时间（含时区）、负责人：
-- 当前仓库、分支、核对过的提交：
-- 任务状态 / 当前阶段 / 阶段状态：
-- 已完成的验收项、文件及证据位置：
-- 自上次检查以来的决定、来源与影响：
-- 差异与其他协作者的改动：
-- 未关闭的审查发现、风险及待答问题：
-- 恢复前需重新核对的文件或结果：
-- next_action（一个可执行动作）：
+- task_id / checkpoint_at：
+- project / vertical：
+- workflow_mode / execution_engine / review_engine：
+- repository / branch / verified HEAD：
+- worktree changes：
+- task_status / current_stage / stage_status：
+- requires_human：
+- artifact authors / reviewer model：
+- 已完成阶段与产物路径/哈希：
+- 已确认决策及来源：
+- 未关闭 Findings / 待确认问题：
+- 必须重新核验的源码、契约、环境或证据：
+- 唯一 next_action：
