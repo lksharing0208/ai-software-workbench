@@ -19,14 +19,28 @@ def parse_front_matter(text: str) -> dict[str, str]:
     end = text.find("\n---", 4)
     if end < 0:
         raise ValueError("front matter is not closed")
+    lines = text[4:end].splitlines()
     result: dict[str, str] = {}
-    for line in text[4:end].splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
+    index = 0
+    while index < len(lines):
+        line = lines[index]
         match = FIELD_RE.match(line)
-        if match:
-            key, value = match.groups()
-            result[key] = value.strip().strip('"').strip("'")
+        if not match:
+            index += 1
+            continue
+        key, value = match.groups()
+        value = value.strip()
+        if value in {">", "|", ">-", ">+", "|-", "|+"}:
+            chunks = []
+            index += 1
+            while index < len(lines) and (lines[index].startswith(" ") or lines[index].startswith("\t")):
+                if lines[index].strip():
+                    chunks.append(lines[index].strip())
+                index += 1
+            result[key] = " ".join(chunks).strip()
+            continue
+        result[key] = value.strip('"').strip("'")
+        index += 1
     return result
 
 
@@ -64,8 +78,12 @@ def main() -> int:
             errors.append(f"{relative}: missing name")
         elif name != folder:
             errors.append(f"{relative}: name '{name}' != folder '{folder}'")
+        if name and (len(name) > 64 or not NAME_RE.fullmatch(name)):
+            errors.append(f"{relative}: invalid Skill name '{name}'")
         if not description:
             errors.append(f"{relative}: missing description")
+        elif len(description) > 1024:
+            errors.append(f"{relative}: description exceeds 1024 characters")
         if name in seen:
             errors.append(f"duplicate Skill ID '{name}': {seen[name]} and {relative}")
         elif name:
