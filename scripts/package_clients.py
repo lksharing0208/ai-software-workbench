@@ -75,7 +75,7 @@ policy:
                 archive.write(path, path.relative_to(CHATGPT).as_posix())
         archive.write(domain / "DOMAIN.md", "DOMAIN.md")
         archive.write(domain / "adapter.yaml", "adapter.yaml")
-        for name in ("references", "templates", "roles"):
+        for name in ("references", "templates", "scripts"):
             add_tree(archive, domain / name, f"{name}/")
         add_tree(archive, domain / "skills", "skills/")
 
@@ -144,7 +144,7 @@ def main() -> int:
         with ZipFile(target, "w", ZIP_DEFLATED) as archive:
             archive.write(domain / "DOMAIN.md", "DOMAIN.md")
             archive.write(domain / "adapter.yaml", "adapter.yaml")
-            for name in ("references", "templates", "scripts", "roles"):
+            for name in ("references", "templates", "scripts"):
                 add_tree(archive, domain / name, f"{name}/")
             for entry in sorted(skill_root.glob("*/SKILL.md")):
                 add_skill(archive, entry.parent, ".agents/skills/")

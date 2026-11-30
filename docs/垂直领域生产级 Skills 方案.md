@@ -32,7 +32,7 @@
 ### 3.1 Finance 通用阶段映射
 | 通用研发阶段 | 通用 Skill | Finance 领域辅助 |
 |---|---|---|
-| 勘探 | project-analysis | Finance Adapter / project-boundaries |
+| 勘探 | project-analysis | Finance Adapter / DOMAIN.md |
 | 需求 | requirement-analysis | finance-trader-expert、finance-market-research |
 | UI/UX | ui-prototype | finance-trader-expert、finance-quant-research、finance-portfolio-risk |
 | 概要/详设 | architecture-design / design-detail | finance-strategy-design、finance-mcp-integration、finance-account-ledger-review |

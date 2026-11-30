@@ -18,11 +18,10 @@
 | clients/ | ChatGPT、Claude、Codex、Gemini、Antigravity 客户端适配 |
 | projects/ | 业务项目 Adapter 模板 |
 | templates/ | 通用需求、任务、检查点、Review、Worker 和发布模板 |
-| prompts/ | 一次性研究/测试辅助提示词 |
 | docs/ | 权威规范、垂直领域方案、教程、运行手册与治理记录 |
 | scripts/ | Skills 校验与客户端/领域包打包 |
 | notices/ | 迁移素材的许可与归属声明 |
-| .codex/agents/ | 通用 Explorer、Architect、Implementer、Reviewer、Tester 角色 |
+| .codex/agents/ | Codex 原生子 Agent 薄角色配置，委托根级 Skills 执行 |
 | .claude-plugin/ | Claude Code 插件入口 |
 | .github/ | Issue 与 PR 模板 |
 
