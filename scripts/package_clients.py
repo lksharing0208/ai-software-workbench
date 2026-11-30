@@ -21,6 +21,13 @@ DISPLAY_NAMES = {
     "short-drama": "短剧",
 }
 
+DOMAIN_SKILL_REFERENCES = {
+    "finance": {
+        "finance-data-validation": ("finance-data-contract.md",),
+        "finance-production-readiness": ("production-review-checklist.md",),
+    }
+}
+
 
 def add_tree(archive: ZipFile, source: Path, prefix: str = "") -> None:
     if not source.exists():
@@ -36,6 +43,16 @@ def add_skill(archive: ZipFile, skill_dir: Path, prefix: str = "") -> None:
         if path.is_file() and "__pycache__" not in path.parts:
             relative = path.relative_to(skill_dir.parent).as_posix()
             archive.write(path, f"{prefix}{relative}")
+
+
+def add_domain_skill_references(
+    archive: ZipFile, domain: Path, skill_dir: Path, prefix: str = ""
+) -> None:
+    references = DOMAIN_SKILL_REFERENCES.get(domain.name, {}).get(skill_dir.name, ())
+    for reference in references:
+        source = domain / "references" / reference
+        if source.is_file():
+            archive.write(source, f"{prefix}{skill_dir.name}/references/{reference}")
 
 
 def package_chatgpt_vertical(domain: Path, output: Path) -> None:
@@ -115,6 +132,7 @@ def main() -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             with ZipFile(target, "w", ZIP_DEFLATED) as archive:
                 add_skill(archive, entry.parent)
+                add_domain_skill_references(archive, domain, entry.parent)
 
     # Portable vertical domain bundles for compatible clients.
     vertical_dist = DIST / "verticals"
@@ -148,6 +166,9 @@ def main() -> int:
                 add_tree(archive, domain / name, f"{name}/")
             for entry in sorted(skill_root.glob("*/SKILL.md")):
                 add_skill(archive, entry.parent, ".agents/skills/")
+                add_domain_skill_references(
+                    archive, domain, entry.parent, ".agents/skills/"
+                )
 
     core_count = len(list(CORE.glob("*/SKILL.md")))
     vertical_count = sum(
