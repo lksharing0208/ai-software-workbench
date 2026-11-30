@@ -19,7 +19,7 @@
 | projects/ | 业务项目 Adapter 模板 |
 | templates/ | 通用需求、任务、检查点、Review、Worker 和发布模板 |
 | prompts/ | 一次性研究/测试辅助提示词 |
-| docs/ | 通用链路、领域方案、教程、接入、存储和迁移规范 |
+| docs/ | 权威规范、垂直领域方案、教程、运行手册与治理记录 |
 | scripts/ | Skills 校验与客户端/领域包打包 |
 | notices/ | 迁移素材的许可与归属声明 |
 | .codex/agents/ | 通用 Explorer、Architect、Implementer、Reviewer、Tester 角色 |
@@ -39,8 +39,11 @@ python3 scripts/package_clients.py
 ~~~
 生成物写入本地 dist/，不提交到仓库。本工作台不默认执行 CI/CD、发布或生产操作。
 
-## 方案与教程
-- docs/通用 Skills 链路实施规范.md
-- docs/垂直领域生产级 Skills 方案.md
-- docs/通用 Skills 生成垂直领域教程.md
-- docs/AI 金融投资研发助手 — 自动化全链路实施升级计划.md
+## 文档入口
+- [文档中心](docs/README.md)
+- [通用 Skills 链路实施规范](docs/通用%20Skills%20链路实施规范.md)
+- [垂直领域生产级 Skills 方案](docs/垂直领域生产级%20Skills%20方案.md)
+- [通用 Skills 生成垂直领域教程](docs/通用%20Skills%20生成垂直领域教程.md)
+- [AI 金融投资研发助手自动化全链路实施升级计划](docs/AI%20金融投资研发助手%20—%20自动化全链路实施升级计划.md)
+- [工作台运行与项目接入手册](docs/工作台运行与项目接入手册.md)
+- [工作台治理与复盘记录](docs/工作台治理与复盘记录.md)
