@@ -13,6 +13,14 @@ VERTICALS = ROOT / "verticals"
 DIST = ROOT / "dist"
 CHATGPT = ROOT / "clients/chatgpt"
 
+DISPLAY_NAMES = {
+    "finance": "AI 金融投资",
+    "zhida": "AI 职达",
+    "legal": "法律",
+    "writing": "写作",
+    "short-drama": "短剧",
+}
+
 
 def add_tree(archive: ZipFile, source: Path, prefix: str = "") -> None:
     if not source.exists():
@@ -31,18 +39,44 @@ def add_skill(archive: ZipFile, skill_dir: Path, prefix: str = "") -> None:
 
 
 def package_chatgpt_vertical(domain: Path, output: Path) -> None:
-    manifest_path = CHATGPT / "plugin.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    display_name = DISPLAY_NAMES.get(domain.name, domain.name)
+    manifest = json.loads((CHATGPT / "plugin.json").read_text(encoding="utf-8"))
     manifest["name"] = f"ai-{domain.name}-domain"
     manifest["description"] = (
-        f"{domain.name} vertical Skills for AI Software Workbench; "
+        f"{display_name} vertical Skills for AI Software Workbench; "
         "requires the generic workbench core plugin."
     )
+    extension = manifest.setdefault("extensions", {}).setdefault("com.openai", {})
+    interface = extension.setdefault("interface", {})
+    interface["displayName"] = f"{display_name}领域助手"
+    interface["shortDescription"] = f"{display_name}领域专业 Skills"
+    interface["longDescription"] = (
+        f"提供{display_name}领域规则、专业分析和审查能力；"
+        "通用需求、架构、实现、代码审查、测试和交付由 AI Software Workbench 核心插件负责。"
+    )
+    interface["defaultPrompt"] = [
+        f"作为{display_name}领域助手，先读取 DOMAIN.md 和 Adapter，再按需调用领域 Skills。",
+        "遵循通用 AI Software Workbench 研发流程，不复制通用阶段；基于真实项目材料和领域证据输出。",
+        "缺少事实、权限或专业人工确认时暂停，不得声称已完成未执行的操作。"
+    ]
+    agent_yaml = f'''interface:
+  display_name: "{display_name}领域助手"
+  short_description: "{display_name}领域专业 Skills"
+  default_prompt: "读取 DOMAIN.md 和 Adapter，按需加载领域 Skills，并遵循 AI Software Workbench 通用研发流程。"
+
+policy:
+  allow_implicit_invocation: true
+'''
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         archive.writestr("plugin.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+        archive.writestr("agents/openai.yaml", agent_yaml)
         for path in sorted(CHATGPT.rglob("*")):
-            if path.is_file() and path.name != "plugin.json":
+            if path.is_file() and path.name not in {"plugin.json"} and path.relative_to(CHATGPT).as_posix() != "agents/openai.yaml":
                 archive.write(path, path.relative_to(CHATGPT).as_posix())
+        archive.write(domain / "DOMAIN.md", "DOMAIN.md")
+        archive.write(domain / "adapter.yaml", "adapter.yaml")
+        for name in ("references", "templates", "roles"):
+            add_tree(archive, domain / name, f"{name}/")
         add_tree(archive, domain / "skills", "skills/")
 
 
@@ -51,16 +85,16 @@ def main() -> int:
     DIST.mkdir(exist_ok=True)
 
     # ChatGPT generic bundle: keep the base plugin lean; domain plugins remain optional.
-    chatgpt_zip = DIST / "ai-software-workbench-chatgpt.zip"
-    with ZipFile(chatgpt_zip, "w", ZIP_DEFLATED) as archive:
+    with ZipFile(DIST / "ai-software-workbench-chatgpt.zip", "w", ZIP_DEFLATED) as archive:
         add_tree(archive, CHATGPT)
         add_tree(archive, CORE, "skills/")
 
     chatgpt_vertical_dir = DIST / "chatgpt" / "verticals"
     for domain in sorted(VERTICALS.iterdir()):
+        skill_root = domain / "skills"
         if not domain.is_dir() or not (domain / "DOMAIN.md").is_file():
             continue
-        if not list((domain / "skills").glob("*/SKILL.md")) if (domain / "skills").is_dir() else True:
+        if not skill_root.is_dir() or not list(skill_root.glob("*/SKILL.md")):
             continue
         chatgpt_vertical_dir.mkdir(parents=True, exist_ok=True)
         package_chatgpt_vertical(domain, chatgpt_vertical_dir / f"{domain.name}.zip")
@@ -82,7 +116,7 @@ def main() -> int:
             with ZipFile(target, "w", ZIP_DEFLATED) as archive:
                 add_skill(archive, entry.parent)
 
-    # Portable vertical domain bundle for compatible clients.
+    # Portable vertical domain bundles for compatible clients.
     vertical_dist = DIST / "verticals"
     vertical_dist.mkdir(exist_ok=True)
     for domain in sorted(VERTICALS.iterdir()):
@@ -95,8 +129,7 @@ def main() -> int:
     # Codex workspace package: native repository Skill discovery path.
     codex_dir = DIST / "codex"
     codex_dir.mkdir(exist_ok=True)
-    codex_zip = codex_dir / "ai-software-workbench-codex.zip"
-    with ZipFile(codex_zip, "w", ZIP_DEFLATED) as archive:
+    with ZipFile(codex_dir / "ai-software-workbench-codex.zip", "w", ZIP_DEFLATED) as archive:
         archive.write(ROOT / "AGENTS.md", "AGENTS.md")
         add_tree(archive, ROOT / ".codex/agents", ".codex/agents/")
         for entry in sorted(CORE.glob("*/SKILL.md")):
@@ -104,7 +137,7 @@ def main() -> int:
 
     for domain in sorted(VERTICALS.iterdir()):
         skill_root = domain / "skills"
-        if not skill_root.is_dir():
+        if not skill_root.is_dir() or not list(skill_root.glob("*/SKILL.md")):
             continue
         target = codex_dir / "verticals" / f"{domain.name}.zip"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -117,7 +150,11 @@ def main() -> int:
                 add_skill(archive, entry.parent, ".agents/skills/")
 
     core_count = len(list(CORE.glob("*/SKILL.md")))
-    vertical_count = sum(len(list((d / "skills").glob("*/SKILL.md"))) for d in VERTICALS.iterdir() if (d / "skills").is_dir())
+    vertical_count = sum(
+        len(list((domain / "skills").glob("*/SKILL.md")))
+        for domain in VERTICALS.iterdir()
+        if domain.is_dir() and (domain / "skills").is_dir()
+    )
     print(f"Packaged {core_count} core Skills and {vertical_count} vertical Skills.")
     print("Created ChatGPT core/domain plugins, Claude single-Skill archives, vertical bundles and Codex workspace package.")
     return 0
