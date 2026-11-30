@@ -25,7 +25,7 @@
 | 两领域 human-gate | skills/human-gate + 领域门禁 |
 | feature-delivery | ai-rd-workflow + requirement/design/implementation/review/delivery |
 | programming-test-plan | skills/test-design |
-| programming-security-review | skills/code-review 的安全检查 |
+| programming-security-review | skills/code-review/references/security-checklist.md |
 | bug-investigation | skills/project-analysis 的故障调查模式 |
 | release-checklist | skills/project-delivery + templates/release.md |
 
