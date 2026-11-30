@@ -1,7 +1,7 @@
 domain_id: finance
 domain_name: AI Finance Investment
-domain_file: verticals/finance/DOMAIN.md
-skill_root: verticals/finance/skills
+domain_file: DOMAIN.md
+skill_root: skills
 default_workflow_mode: HYBRID
 extends_generic_skills:
   exploration: project-analysis
@@ -43,9 +43,27 @@ mandatory_invariants:
   - no_mcp_account_ledger_or_order_execution
   - money_precision_idempotency_transaction_and_reconciliation
   - no_automatic_real_trading
+  - current_evolution_baseline_over_historical_conflicts
+  - no_full_market_fallback_for_core_theme_candidate_pool
+  - frozen_breakout_evidence_and_event_identity
+output_conventions:
+  document_version_numbers: forbidden
+  default_language: zh-CN
+  default_file_and_section_naming: Chinese
+  preserve_english_identifiers: true
+  preserve_task_ids: true
+  list_reference_baseline_files: true
+  preserve_historical_evidence: true
+baseline_precedence:
+  - current_explicit_user_decision
+  - current_approved_evolution_baseline
+  - current_main_code_as_implementation_fact
+  - historical_baselines
+  - model_assumptions
 human_confirmation_required_for:
   - strategy_rule_or_threshold_changes
   - account_or_funds_boundary_changes
   - risk_release_logic_changes
   - historical_data_rewrite
   - production_write_or_deployment
+  - promoting_structure_parameters_to_hard_gates
