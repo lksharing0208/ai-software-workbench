@@ -19,6 +19,7 @@
 - 接入业务仓库：读 [运行与项目接入手册](工作台运行与项目接入手册.md)，填写 [Adapter 模板](../projects/adapter-template.md)。
 - 新增垂直领域：读 [垂直领域方案](垂直领域生产级%20Skills%20方案.md) 和 [生成教程](通用%20Skills%20生成垂直领域教程.md)。
 - 金融专项任务：在通用规范基础上，再读 [Finance 升级计划](AI%20金融投资研发助手%20—%20自动化全链路实施升级计划.md) 和 [Finance DOMAIN](../verticals/finance/DOMAIN.md)。
+- 金融选股双引擎实施：复制 [GPT + Gemini 双引擎选股实施提示词](../verticals/finance/templates/dual-engine-screener-implementation-prompt.md)，填写任务参数并按 P0–P8 分阶段调用对应终端。
 
 ## 单一事实来源
 
