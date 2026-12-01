@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import difflib
 import hashlib
 import json
 import re
@@ -25,7 +24,8 @@ SECRET_VALUE_RE = re.compile(
     r"(\s*[:=]\s*)([^\s,;]+)"
 )
 MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_TOTAL_DIFF_BYTES = 12 * 1024 * 1024
+MAX_REPO_DIFF_BYTES = 12 * 1024 * 1024
+MAX_TOTAL_DIFF_BYTES = 24 * 1024 * 1024
 
 
 def run_git(repo: Path, args: list[str]) -> tuple[int, str, str]:
@@ -48,9 +48,12 @@ def sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def remote_url(repo: Path) -> str:
-    code, output, _ = run_git(repo, ["remote", "get-url", "origin"])
-    return output if code == 0 else ""
+def display_path(path: Path, project_root: Path) -> str:
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(project_root.resolve()).as_posix()
+    except ValueError:
+        return f"external-log:{path.name}"
 
 
 def safe_untracked_patch(repo: Path, relative_path: str) -> tuple[str, str | None]:
@@ -65,17 +68,18 @@ def safe_untracked_patch(repo: Path, relative_path: str) -> tuple[str, str | Non
     raw = path.read_bytes()
     if b"\x00" in raw:
         return "", "binary-file"
-    text = raw.decode("utf-8", errors="replace")
-    lines = text.splitlines(keepends=True)
-    patch = "".join(
-        difflib.unified_diff(
-            [],
-            lines,
-            fromfile="/dev/null",
-            tofile=f"a/{normalized}",
-        )
+    result = subprocess.run(
+        ["git", "diff", "--no-index", "--binary", "--", "/dev/null", relative_path],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
     )
-    return patch, None
+    if result.returncode not in (0, 1):
+        return "", "diff-generation-failed"
+    return result.stdout, None
 
 
 def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, Any], str, list[str]]:
@@ -85,16 +89,19 @@ def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, A
     if code != 0:
         raise ValueError(f"Not a Git repository: {repo}: {error}")
     _, head, _ = run_git(repo, ["rev-parse", "HEAD"])
-    _, status, _ = run_git(repo, ["status", "--porcelain=v1"])
+    _, status, _ = run_git(repo, ["status", "--porcelain=v1", "--untracked-files=all"])
     _, diff_stat, _ = run_git(repo, ["diff", "--stat", "HEAD"])
     _, tracked_diff, _ = run_git(repo, ["diff", "--binary", "HEAD"])
     _, origin_url, _ = run_git(repo, ["remote", "get-url", "origin"])
-    untracked_code, untracked_output, _ = run_git(repo, ["ls-files", "--others", "--exclude-standard"])
-    untracked = [line for line in untracked_output.splitlines() if line] if untracked_code == 0 else []
+    if not origin_url:
+        raise ValueError(f"Repository {name} has no origin URL; a real repository URL is required.")
 
+    _, untracked_output, _ = run_git(repo, ["ls-files", "--others", "--exclude-standard"])
+    untracked = [line for line in untracked_output.splitlines() if line]
     patches = [tracked_diff] if tracked_diff else []
     skipped: list[str] = []
     changed_paths = [line[3:].strip() for line in status.splitlines() if len(line) > 3]
+
     for relative_path in untracked:
         patch, reason = safe_untracked_patch(repo, relative_path)
         if reason:
@@ -103,14 +110,15 @@ def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, A
             patches.append(patch)
             changed_paths.append(relative_path)
 
-    diff_text = "\n".join(patches)
-    if len(diff_text.encode("utf-8")) > MAX_TOTAL_DIFF_BYTES:
+    diff_text = "\n".join(part for part in patches if part)
+    diff_size = len(diff_text.encode("utf-8"))
+    if diff_size > MAX_REPO_DIFF_BYTES:
         raise ValueError(
-            f"Diff for {name} exceeds {MAX_TOTAL_DIFF_BYTES} bytes; split the task or provide a reviewed external artifact."
+            f"Diff for {name} exceeds {MAX_REPO_DIFF_BYTES} bytes; split the task or provide a reviewed external artifact."
         )
 
     snapshot = {
-        "url": origin_url or "",
+        "url": origin_url,
         "role": role,
         "branch": branch,
         "sha": head,
@@ -119,6 +127,7 @@ def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, A
         "status_short": status or "(clean)",
         "diff_stat": diff_stat or "(no tracked diff)",
         "diff_sha256": sha256_text(diff_text),
+        "diff_size_bytes": diff_size,
         "changed_paths": sorted(set(changed_paths)),
     }
     return snapshot, diff_text, skipped
@@ -189,46 +198,61 @@ def main() -> None:
     if not TASK_RE.fullmatch(args.task_id):
         raise SystemExit("task_id must match TASK-YYYYMMDD-TOPIC")
     project_root = Path(args.project_root).resolve()
-    handoffs_dir = project_root / "handoffs"
-    task_dir = handoffs_dir / args.task_id
-    artifacts_dir = task_dir / "artifacts"
-    decisions_dir = task_dir / "decisions"
-    reviews_dir = task_dir / "reviews"
-    for directory in (artifacts_dir, decisions_dir, reviews_dir):
-        directory.mkdir(parents=True, exist_ok=True)
 
-    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     repos: dict[str, Any] = {}
-    diff_blocks: list[str] = []
+    repo_diffs: dict[str, str] = {}
     skipped_paths: list[str] = []
 
     primary, primary_diff, primary_skipped = collect_repo_snapshot(project_root, "primary", "primary")
     repos["primary"] = primary
-    diff_blocks.append(f"### primary\n{primary_diff}")
-    skipped_paths.extend(primary_skipped)
+    repo_diffs["primary"] = primary_diff
+    skipped_paths.extend([f"primary/{entry}" for entry in primary_skipped])
 
     for item in args.repo:
         if "=" not in item:
             raise SystemExit(f"--repo must be name=/path, got: {item}")
         name, raw_path = item.split("=", 1)
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+            raise SystemExit(f"Invalid repository alias: {name}")
         snapshot, diff_text, skipped = collect_repo_snapshot(Path(raw_path).resolve(), name, name)
         repos[name] = snapshot
-        diff_blocks.append(f"### {name}\n{diff_text}")
+        repo_diffs[name] = diff_text
         skipped_paths.extend([f"{name}/{entry}" for entry in skipped])
 
-    all_diff = "\n\n".join(diff_blocks)
-    diff_path = task_dir / "diff.patch"
-    diff_path.write_text(all_diff, encoding="utf-8")
-    diff_sha = sha256_text(all_diff)
+    total_diff_size = sum(len(value.encode("utf-8")) for value in repo_diffs.values())
+    if total_diff_size > MAX_TOTAL_DIFF_BYTES:
+        raise SystemExit(
+            f"Combined Diff exceeds {MAX_TOTAL_DIFF_BYTES} bytes; split the handoff or provide reviewed external artifacts."
+        )
+
+    handoffs_dir = project_root / "handoffs"
+    task_dir = handoffs_dir / args.task_id
+    artifacts_dir = task_dir / "artifacts"
+    decisions_dir = task_dir / "decisions"
+    reviews_dir = task_dir / "reviews"
+    diffs_dir = task_dir / "diffs"
+    for directory in (artifacts_dir, decisions_dir, reviews_dir, diffs_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    diff_files: dict[str, str] = {}
+    for name, diff_text in repo_diffs.items():
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
+        relative_diff_path = f"handoffs/{args.task_id}/diffs/{safe_name}.patch"
+        (diffs_dir / f"{safe_name}.patch").write_text(diff_text, encoding="utf-8")
+        diff_files[name] = relative_diff_path
+        repos[name]["diff_path"] = relative_diff_path
 
     validation_status = args.test_status
     validation_checks: list[dict[str, Any]] = []
     test_excerpt = "(not run)"
+    test_log_display = None
     if args.test_log:
         log_path = Path(args.test_log)
         if log_path.exists() and log_path.is_file():
             lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
             test_excerpt = redact_log("\n".join(lines[-100:]))
+            test_log_display = display_path(log_path, project_root)
             if validation_status == "not_run":
                 validation_status = "partial"
             validation_checks.append({
@@ -237,7 +261,7 @@ def main() -> None:
                 "exit_code": args.test_exit_code,
                 "environment": args.test_environment,
                 "executed_at": now,
-                "evidence_path": str(log_path),
+                "evidence_path": test_log_display,
             })
     elif args.test_command or args.test_exit_code is not None:
         validation_checks.append({
@@ -270,8 +294,8 @@ def main() -> None:
             "task_doc_path": args.task_doc,
             "frozen_decisions_path": args.frozen_doc,
             "evidence_bundle_path": f"handoffs/{args.task_id}/evidence-bundle.md",
-            "diff_path": f"handoffs/{args.task_id}/diff.patch",
-            "test_report_path": args.test_log,
+            "diff_path": f"handoffs/{args.task_id}/diffs/",
+            "test_report_path": test_log_display,
             "next_prompt_path": f"handoffs/{args.task_id}/next-prompt.md",
         },
         "frozen_decisions": args.decision,
@@ -342,14 +366,15 @@ def main() -> None:
     )
 
     repo_lines = [
-        "| 仓库 | 角色 | URL | 分支 | 基线 SHA | 观察 HEAD | 工作区 |",
-        "|---|---|---|---|---|---|---|",
+        "| 仓库 | 角色 | URL | 分支 | 基线 SHA | 观察 HEAD | 工作区 | Diff 文件 | Diff SHA-256 |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for name, item in repos.items():
         dirty = "dirty" if item["dirty"] else "clean"
         repo_lines.append(
-            f"| {name} | {item['role']} | {item['url'] or 'UNKNOWN'} | "
-            f"{item['branch']} | {item['sha']} | {item['observed_head_sha']} | {dirty} |"
+            f"| {name} | {item['role']} | {item['url']} | {item['branch']} | "
+            f"{item['sha']} | {item['observed_head_sha']} | {dirty} | "
+            f"{item['diff_path']} | {item['diff_sha256']} |"
         )
 
     changed_lines = []
@@ -364,7 +389,7 @@ def main() -> None:
 生成时间：{now}
 阶段：{args.stage}；模式：{args.mode}；风险：{args.risk_level}
 
-## 仓库快照
+## 仓库快照与 Diff
 
 {chr(10).join(repo_lines)}
 
@@ -372,18 +397,13 @@ def main() -> None:
 
 {chr(10).join(changed_lines)}
 
-## Diff
-
-- 路径：handoffs/{args.task_id}/diff.patch
-- SHA-256：{diff_sha}
-- 总大小：{len(all_diff.encode('utf-8'))} bytes
-
 ## 确定性校验
 
 - 状态：{validation_status}
 - 命令：{args.test_command or '(not recorded)'}
 - 环境：{args.test_environment or '(not recorded)'}
 - 退出码：{args.test_exit_code if args.test_exit_code is not None else '(not recorded)'}
+- 日志路径：{test_log_display or '(not recorded)'}
 - 日志摘要：
 
 ~~~text
@@ -394,7 +414,7 @@ def main() -> None:
 
 {chr(10).join('- ' + p for p in skipped_paths) if skipped_paths else '- (none)'}
 
-注意：未执行的测试、构建、联调和验收不构成通过证据。生成后仍须人工检查 Diff 是否包含密钥、隐私数据或不属于任务范围的文件。
+注意：Diff 按仓库分别写入 diffs/<repo>.patch，不能跨仓库直接合并应用。未执行的测试、构建、联调和验收不构成通过证据。生成后仍须人工检查 Diff 是否包含密钥、隐私数据或不属于任务范围的文件。
 """
     (task_dir / "evidence-bundle.md").write_text(evidence, encoding="utf-8")
 
@@ -405,7 +425,7 @@ def main() -> None:
 思考档位：{args.next_thinking}；模式/风险：{args.mode} / {args.risk_level}
 唯一目标：{args.next_goal}
 
-按顺序读取 handoffs/ACTIVE_TASK.json、handoffs/{args.task_id}/state.json、evidence-bundle.md 和 diff.patch，再读取 state 指向的 Specs、冻结裁定与项目 Adapter。
+按顺序读取 handoffs/ACTIVE_TASK.json、handoffs/{args.task_id}/state.json、evidence-bundle.md 和 diffs/<repo>.patch，再读取 state 指向的 Specs、冻结裁定和项目 Adapter。
 
 接手前核对 task_id、仓库 URL、分支、完整 SHA、当前 HEAD、工作区状态、模型身份、工具权限和 writer_lease。除 handoffs/** 元数据外出现任何基线变化，先暂停并重新评估。
 
@@ -424,7 +444,6 @@ def main() -> None:
             "updated_at": now,
         }
     )
-    handoffs_dir.mkdir(parents=True, exist_ok=True)
     (handoffs_dir / "ACTIVE_TASK.json").write_text(
         json.dumps(active, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",

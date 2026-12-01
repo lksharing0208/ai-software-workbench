@@ -8,7 +8,7 @@
 按顺序读取：
 1. handoffs/ACTIVE_TASK.json（确认任务指针）
 2. handoffs/{{TASK_ID}}/state.json（状态、授权、完整仓库 SHA）
-3. handoffs/{{TASK_ID}}/evidence-bundle.md 与 diff.patch
+3. handoffs/{{TASK_ID}}/evidence-bundle.md 与 diffs/<repo>.patch
 4. state 指向的 Specs、冻结裁定和项目 Adapter
 
 接手前必须：

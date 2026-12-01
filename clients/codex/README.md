@@ -11,4 +11,4 @@ Codex 适合真实仓库探索、代码修改、Git 操作、Diff 采集、测�
 - 交回网页端前生成真实 Diff 和 SHA-256，排除密钥、环境变量、账户数据和个人路径。
 - 更新任务 state、evidence-bundle、next-prompt，并释放 writer_lease。
 
-工作台脚本：python3 scripts/build_handoff.py --project-root <repo> --task-id TASK-YYYYMMDD-TOPIC。
+工作台脚本：python3 scripts/build_handoff.py --project-root PATH_TO_REPO --task-id TASK-YYYYMMDD-TOPIC。
