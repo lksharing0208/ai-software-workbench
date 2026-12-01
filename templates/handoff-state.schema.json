@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-07/schema",
+  "title": "WorkbenchHandoffState",
+  "description": "统一网页端与客户端接力状态契约，字段与 LangGraph WorkbenchState 对齐",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "task_id",
+    "title",
+    "mode",
+    "risk_level",
+    "stage",
+    "gate_status",
+    "repos",
+    "artifacts",
+    "next_hop",
+    "updated_at"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "task_id": { "type": "string", "pattern": "^TASK-[0-9]{8}-[A-Z0-9-]+$" },
+    "title": { "type": "string" },
+    "vertical_domain": { "type": ["string", "null"] },
+    "mode": { "type": "string", "enum": ["HYBRID", "GPT_FULL", "GEMINI_FULL"] },
+    "risk_level": { "type": "string", "enum": ["L1", "L2", "L3"] },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "exploration",
+        "requirement_design",
+        "design_review",
+        "architecture_design",
+        "implementation",
+        "code_review",
+        "bugfix",
+        "verification",
+        "final_acceptance",
+        "delivery"
+      ]
+    },
+    "gate_status": {
+      "type": "string",
+      "enum": ["waiting_plan", "waiting_review", "waiting_merge", "approved", "rejected", "blocked"]
+    },
+    "working_branch": { "type": "string" },
+    "repos": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["branch", "sha"],
+        "properties": {
+          "url": { "type": "string" },
+          "branch": { "type": "string" },
+          "sha": { "type": "string" },
+          "dirty": { "type": "boolean" }
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "properties": {
+        "plan_doc_path": { "type": ["string", "null"] },
+        "frozen_decisions_path": { "type": ["string", "null"] },
+        "evidence_bundle_path": { "type": ["string", "null"] },
+        "test_report_path": { "type": ["string", "null"] },
+        "next_prompt_path": { "type": ["string", "null"] }
+      }
+    },
+    "frozen_decisions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "retry_control": {
+      "type": "object",
+      "properties": {
+        "retry_count": { "type": "integer", "minimum": 0 },
+        "max_retries": { "type": "integer", "minimum": 1 },
+        "last_error_signature": { "type": ["string", "null"] },
+        "model_escalation_level": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "last_hop": {
+      "type": "object",
+      "properties": {
+        "client": { "type": "string" },
+        "model": { "type": "string" },
+        "thinking": { "type": "string" },
+        "summary": { "type": "string" }
+      }
+    },
+    "next_hop": {
+      "type": "object",
+      "required": ["client", "model", "thinking", "goal"],
+      "properties": {
+        "client": { "type": "string" },
+        "model": { "type": "string" },
+        "thinking": { "type": "string" },
+        "goal": { "type": "string" }
+      }
+    },
+    "updated_at": { "type": "string", "format": "date-time" }
+  }
+}
