@@ -1,25 +1,30 @@
-# 客户端接入
+# 客户端接入与接力
 
-工作台通用 Skills 源是根目录 skills/；领域包在 verticals/。不同客户端的能力、Skill 发现路径、模型身份和授权不同，不能假定同一 ZIP/配置在所有客户端可直接运行。
+工作台通用 Skills 唯一来源为根目录 skills/；领域包位于 verticals/。跨客户端状态、证据和任务路由统一遵循 docs/网页端与客户端协同接力规范.md。
 
-| 客户端 | 推荐用途 | 入口与边界 |
+| 客户端 | 主要职责 | 接力边界 |
 |---|---|---|
-| ChatGPT 网页端 | 需求分析、研究、文档设计、插件可用的 Skills | 安装通用核心包，再按需安装一个领域插件包；仓库访问取决于 GitHub 连接授权 |
-| Codex | 本地真实仓库探索、修改、测试和 Review | 基础包使用仓库级 .agents/skills；领域包按需导入 |
-| Claude / Claude Code | 文档、需求、设计、代码与 Skills 工作流 | 按单 Skill ZIP 导入；Claude Code 使用根级插件入口 |
-| Gemini 网页端 | 需求/策略/架构/独立分析与审查 | 使用 clients/gemini/README.md 的接力约定；源码需通过授权连接或文件提供 |
-| Antigravity | 工作区工程实施、原型、服务联调和测试（以当前权限为准） | 使用 clients/antigravity/README.md；模型、文件和终端权限分别核验 |
+| ChatGPT 网页端 | 需求、研究、文档设计、独立审查和验收 | 只能读取当前会话已授权的 GitHub/文件；不能默认读取桌面未提交改动或执行本地命令 |
+| Gemini 网页端 | 需求、策略、架构分析和独立审查 | 本地源码必须通过授权连接或证据包提供；不能假定拥有终端 |
+| Codex | 本地仓库探索、代码修改、Git、测试和 Diff 采集 | 先核验工作区、分支、SHA、文件范围和命令权限 |
+| Antigravity | 授权工作区内的工程实施、终端验证和工具协同 | 当前模型、文件、终端、网络和服务权限逐项核验 |
+| Claude / Claude Code | 文档、设计、代码和 Skills 工作流 | 按当前客户端支持的 Skills 入口使用；不假定与其他客户端共享本地上下文 |
 
-## 校验与打包
+## 每次接力
+
+1. 读取编排仓库 handoffs/ACTIVE_TASK.json 和对应 state.json。
+2. 核验 task_id、完整 SHA、当前 HEAD、工作区状态、模型身份和权限。
+3. 按 state.next_hop 执行唯一下一步；同一文件范围只有一个写者。
+4. 将产物、Diff、验证结果、未验证项写回同一任务目录。
+5. 更新 state.json、evidence-bundle.md 和 next-prompt.md；完成任务后清空活动指针。
+
+逻辑 Profile（Sol、Astra、Carbon、Neon、Hydrogen 等）不是实际模型 ID。实际模型身份无法核验时，必须标记 UNKNOWN，不得作为独立评审通过依据。
+
+## 打包与校验
+
 ~~~bash
 python3 scripts/validate_skills.py
 python3 scripts/package_clients.py
 ~~~
 
-输出位于本地 dist/：
-- ChatGPT：通用核心插件 + 每个含领域 Skills 的独立插件包。
-- Claude：通用 Skills 和垂直 Skills 的单 Skill ZIP（每包一个顶层 Skill 目录）。
-- Codex：根 AGENTS、通用 Agent 配置和 .agents/skills 目录；领域包独立导入。
-- 通用垂直领域 ZIP：DOMAIN、Adapter、Skills、References、Templates、Scripts。
-
-GPT_FULL/GEMINI_FULL 需要同一引擎内不同模型对未参与编写的产物独立审查；HYBRID 按任务计划交叉审查。客户端不同不等于模型不同，模型身份不可核验时不得签独立 PASS。API/CLI 访问不等于网页订阅权限。安装 Skills 不会自动连接 GitHub/MCP，也不会获得文件、网络、服务或生产写权限。
+输出位于本地 dist/，不自动安装客户端插件，也不会授予 GitHub、文件、网络、服务、数据库或生产权限。

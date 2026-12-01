@@ -1,10 +1,13 @@
-# ChatGPT 插件打包
+# ChatGPT 网页端接力
 
-先安装通用核心插件，再按项目安装一个垂直领域插件。Finance、Zhida、Legal、Writing 和 Short Drama 不应全部无差别加载。
+适合需求澄清、研究、产品/金融规则设计、文档产出、独立设计/代码审查和业务验收。
 
-运行 scripts/package_clients.py 后：
-- dist/ai-software-workbench-chatgpt.zip：18 个通用 Skills。
-- dist/chatgpt/verticals/finance.zip：Finance DOMAIN、Adapter、References、Templates、Roles 和 12 个金融 Skills。
-- 其他领域插件按同样方式单独生成；没有领域 Skills 的 Adapter-only 包不生成插件 ZIP。
+## 接手桌面端任务
 
-安装领域插件不代表获得目标业务仓库、GitHub、MCP、数据库或服务调用权限；这些能力由连接器和项目授权单独提供。
+1. 确认 GitHub 连接已授权访问编排仓库和任务涉及的业务仓库。
+2. 读取 handoffs/ACTIVE_TASK.json、state.json、evidence-bundle.md 和 next-prompt.md。
+3. 以 state.repos 中的完整 SHA 为审查基线；审查代码时读取对应 Commit 的真实 Diff 和相关源码。
+4. 如果证据包只包含本地路径、未提交改动或无法访问的日志，标记 blocked / evidence_missing，要求桌面端补充，不得推断通过。
+5. 将 Review 写入任务 reviews/，更新状态与下一棒指针。
+
+网页端不会自动获得桌面文件系统、终端、服务或数据库权限。已连接 GitHub 也不代表能读取未推送的本地改动。

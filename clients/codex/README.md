@@ -1,12 +1,14 @@
-# Codex 客户端适配
+# Codex 客户端接力
 
-- Codex 仓库级 Skill 发现目录为 `.agents/skills/`；工作台打包脚本会将 18 个通用 Skills 放入 Codex 工作区包，领域包按需单独导入。
-- `.codex/agents/` 保存轻量角色入口，分别委托根级 `skills/` 中的规范 Skill，不复制完整研发流程。
-- `github-mcp.example.json` 是可选的远程 GitHub MCP 配置示例。使用前核对当前 Codex 版本的 MCP 配置格式、认证方式和授权范围；不要在仓库中保存 Token。
-- 模型 Provider、模型 ID、推理档位、沙箱与网络权限属于本机运行配置，不在仓库中固定某个供应商的模型别名。
+Codex 适合真实仓库探索、代码修改、Git 操作、Diff 采集、测试和联调准备。
 
-~~~bash
-python3 scripts/package_clients.py
-~~~
+## 接手与交回
 
-打包结果写入本地 `dist/codex/`，不会自动安装或授予 GitHub、文件、网络、服务或生产写权限。
+- 接手前读取编排仓库 handoffs/ACTIVE_TASK.json、state.json、项目 Adapter 和授权文件范围。
+- 对每个仓库核验 remote URL、当前分支、完整 HEAD SHA、git status、staged/unstaged/untracked 文件。
+- 只修改 state 授权的文件范围；同一任务同一批文件只允许一个主写者。
+- 测试/构建/服务调用只在任务明确授权时执行，记录命令、环境、退出码、日志路径和未执行项。
+- 交回网页端前生成真实 Diff 和 SHA-256，排除密钥、环境变量、账户数据和个人路径。
+- 更新任务 state、evidence-bundle、next-prompt，并释放 writer_lease。
+
+工作台脚本：python3 scripts/build_handoff.py --project-root <repo> --task-id TASK-YYYYMMDD-TOPIC。

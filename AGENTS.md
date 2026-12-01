@@ -23,3 +23,12 @@
 跨阶段任务在业务仓库既有任务根维护 task.md、checkpoint.md、review.md、delivery.md。恢复前核对真实 HEAD、工作区和新 Diff；每次检查点只保留一个 next_action。交付必须区分 completed、verified、not_verified、blocked。
 
 详细规范见 docs/通用 Skills 链路实施规范.md、docs/垂直领域生产级 Skills 方案.md 和 docs/通用 Skills 生成垂直领域教程.md。
+
+
+## 网页端与桌面端接力
+
+- 跨客户端接力统一遵循 [网页端与客户端协同接力规范](docs/网页端与客户端协同接力规范.md)；Schema 以 templates/handoff-state.schema.json 为准。
+- 一个跨阶段任务只在编排仓库维护 handoffs/ACTIVE_TASK.json 和 handoffs/<TASK_ID>/；子仓库不得复制 LATEST_*.md、handoff-packs 或多个活动指针。
+- 每棒读取 state.json 后核验真实仓库 URL、分支、完整 40 位 SHA、工作区状态、授权范围和模型身份；基线变化时暂停。
+- 网页端不可默认读取本地未提交文件；桌面端交网页端审查必须提供可读取的真实 Diff 与运行证据。
+- 同一文件范围单写者；Reviewer 只读。模型 Profile 不等于实际模型 ID，无法核验时不得签署独立 PASS。

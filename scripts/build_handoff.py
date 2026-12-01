@@ -1,156 +1,339 @@
 #!/usr/bin/env python3
-"""
-统一网页端与客户端交接打包脚本（零外部依赖，Python 3.9+）。
-
-功能：
-1. 采集主仓及多个关联子仓的 Git 分支、最新 Commit SHA、工作区脏状态与 diff 统计；
-2. 生成/更新唯一交接目录下的三件套：
-   - handoffs/<TASK_ID>/state.json
-   - handoffs/<TASK_ID>/evidence-bundle.md
-   - handoffs/<TASK_ID>/next-prompt.md
-3. 更新根目录唯一指针：handoffs/ACTIVE_TASK.json；
-4. 支持 --migrate-legacy 将历史 review-handoffs/ 与 ai-agent/dev-skills/handoff-packs/ 无损归档至 handoffs/_archive/。
-"""
+"""Build a deterministic web/desktop handoff package. Python 3.9+, stdlib only."""
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import difflib
+import hashlib
 import json
-import shutil
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
+TASK_RE = re.compile(r"^TASK-[0-9]{8}-[A-Z0-9-]+$")
+SECRET_PATH_RE = re.compile(
+    r"(^|/)(\.env($|\.)|\.ssh/|id_rsa|id_ed25519)|"
+    r"(^|/)[^/]*(secret|token|credential|private.?key)[^/]*|"
+    r"\.(pem|key|p12|pfx)$",
+    re.IGNORECASE,
+)
+SECRET_VALUE_RE = re.compile(
+    r"(?i)\b(password|passwd|token|secret|api[_-]?key|authorization)\b"
+    r"(\s*[:=]\s*)([^\s,;]+)"
+)
+MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_TOTAL_DIFF_BYTES = 12 * 1024 * 1024
 
-def run_git(repo_path: Path, args: list[str]) -> str:
+
+def run_git(repo: Path, args: list[str]) -> tuple[int, str, str]:
     try:
-        res = subprocess.run(
+        result = subprocess.run(
             ["git", *args],
-            cwd=str(repo_path),
+            cwd=str(repo),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
-        return res.stdout.strip()
+        return result.returncode, result.stdout.strip(), result.stderr.strip()
     except FileNotFoundError:
-        return ""
+        return 127, "", "git executable not found"
 
 
-def collect_repo_snapshot(repo_path: Path) -> dict[str, Any]:
-    branch = run_git(repo_path, ["rev-parse", "--abbrev-ref", "HEAD"]) or "unknown"
-    sha = run_git(repo_path, ["rev-parse", "HEAD"]) or "unknown"
-    status = run_git(repo_path, ["status", "--porcelain"])
-    diff_stat = run_git(repo_path, ["diff", "--stat", "HEAD"])
-    if not diff_stat:
-        diff_stat = run_git(repo_path, ["show", "--stat", "--oneline", "-n", "1"])
-    return {
-        "path": str(repo_path),
+def sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def remote_url(repo: Path) -> str:
+    code, output, _ = run_git(repo, ["remote", "get-url", "origin"])
+    return output if code == 0 else ""
+
+
+def safe_untracked_patch(repo: Path, relative_path: str) -> tuple[str, str | None]:
+    normalized = relative_path.replace("\\", "/")
+    if SECRET_PATH_RE.search(normalized):
+        return "", "sensitive-path"
+    path = repo / relative_path
+    if not path.is_file():
+        return "", "not-a-regular-file"
+    if path.stat().st_size > MAX_FILE_BYTES:
+        return "", "file-too-large"
+    raw = path.read_bytes()
+    if b"\x00" in raw:
+        return "", "binary-file"
+    text = raw.decode("utf-8", errors="replace")
+    lines = text.splitlines(keepends=True)
+    patch = "".join(
+        difflib.unified_diff(
+            [],
+            lines,
+            fromfile="/dev/null",
+            tofile=f"a/{normalized}",
+        )
+    )
+    return patch, None
+
+
+def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, Any], str, list[str]]:
+    if not repo.exists():
+        raise ValueError(f"Repository path does not exist: {repo}")
+    code, branch, error = run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"])
+    if code != 0:
+        raise ValueError(f"Not a Git repository: {repo}: {error}")
+    _, head, _ = run_git(repo, ["rev-parse", "HEAD"])
+    _, status, _ = run_git(repo, ["status", "--porcelain=v1"])
+    _, diff_stat, _ = run_git(repo, ["diff", "--stat", "HEAD"])
+    _, tracked_diff, _ = run_git(repo, ["diff", "--binary", "HEAD"])
+    _, origin_url, _ = run_git(repo, ["remote", "get-url", "origin"])
+    untracked_code, untracked_output, _ = run_git(repo, ["ls-files", "--others", "--exclude-standard"])
+    untracked = [line for line in untracked_output.splitlines() if line] if untracked_code == 0 else []
+
+    patches = [tracked_diff] if tracked_diff else []
+    skipped: list[str] = []
+    changed_paths = [line[3:].strip() for line in status.splitlines() if len(line) > 3]
+    for relative_path in untracked:
+        patch, reason = safe_untracked_patch(repo, relative_path)
+        if reason:
+            skipped.append(f"{relative_path}: {reason}")
+        elif patch:
+            patches.append(patch)
+            changed_paths.append(relative_path)
+
+    diff_text = "\n".join(patches)
+    if len(diff_text.encode("utf-8")) > MAX_TOTAL_DIFF_BYTES:
+        raise ValueError(
+            f"Diff for {name} exceeds {MAX_TOTAL_DIFF_BYTES} bytes; split the task or provide a reviewed external artifact."
+        )
+
+    snapshot = {
+        "url": origin_url or "",
+        "role": role,
         "branch": branch,
-        "sha": sha,
+        "sha": head,
+        "observed_head_sha": head,
         "dirty": bool(status),
-        "diff_stat": diff_stat or "(无变更)",
+        "status_short": status or "(clean)",
+        "diff_stat": diff_stat or "(no tracked diff)",
+        "diff_sha256": sha256_text(diff_text),
+        "changed_paths": sorted(set(changed_paths)),
     }
+    return snapshot, diff_text, skipped
 
 
-def migrate_legacy_dirs(project_root: Path) -> list[str]:
-    archive_root = project_root / "handoffs" / "_archive"
-    moved: list[str] = []
-    legacy_candidates = [
-        ("review-handoffs", project_root / "review-handoffs"),
-        ("handoff-packs", project_root / "ai-agent" / "dev-skills" / "handoff-packs"),
-    ]
-    for label, src in legacy_candidates:
-        if src.exists() and any(src.iterdir()):
-            archive_root.mkdir(parents=True, exist_ok=True)
-            dst = archive_root / label
-            if dst.exists():
-                ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d%H%M%S")
-                dst = archive_root / f"{label}_{ts}"
-            shutil.move(str(src), str(dst))
-            moved.append(f"{src} -> {dst}")
-    return moved
+def redact_log(text: str) -> str:
+    return SECRET_VALUE_RE.sub(r"\1\2[REDACTED]", text)
 
 
-def build_handoff(args: argparse.Namespace) -> None:
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Generate handoffs/<TASK_ID> and ACTIVE_TASK.json")
+    parser.add_argument("--project-root", default=".")
+    parser.add_argument("--task-id", required=True)
+    parser.add_argument("--title", default="")
+    parser.add_argument("--project-id", default="")
+    parser.add_argument("--project-name", default="")
+    parser.add_argument("--vertical-domain", default=None)
+    parser.add_argument("--mode", choices=["HYBRID", "GPT_FULL", "GEMINI_FULL"], default="HYBRID")
+    parser.add_argument("--risk-level", choices=["L1", "L2", "L3", "L4"], default="L2")
+    parser.add_argument(
+        "--stage",
+        choices=[
+            "exploration", "requirement_design", "architecture_design", "design_review",
+            "implementation", "code_review", "bugfix", "verification",
+            "service_integration", "final_acceptance", "delivery"
+        ],
+        default="exploration",
+    )
+    parser.add_argument(
+        "--task-status",
+        choices=["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_APPROVAL", "PAUSED", "FAILED", "COMPLETED", "CANCELLED"],
+        default="RUNNING",
+    )
+    parser.add_argument(
+        "--gate-status",
+        choices=["waiting_input", "waiting_review", "waiting_approval", "waiting_merge", "approved", "rejected", "blocked"],
+        default="waiting_input",
+    )
+    parser.add_argument("--plan-doc", default=None)
+    parser.add_argument("--task-doc", default=None)
+    parser.add_argument("--frozen-doc", default=None)
+    parser.add_argument("--test-log", default=None)
+    parser.add_argument("--test-command", default=None)
+    parser.add_argument("--test-environment", default=None)
+    parser.add_argument("--test-status", choices=["not_run", "pass", "fail", "partial"], default="not_run")
+    parser.add_argument("--test-exit-code", type=int, default=None)
+    parser.add_argument("--repo", action="append", default=[], help="Additional repository: name=/path")
+    parser.add_argument("--decision", action="append", default=[])
+    parser.add_argument("--last-client", default="Unknown")
+    parser.add_argument("--last-provider", default=None)
+    parser.add_argument("--last-model-profile", default="Unknown")
+    parser.add_argument("--last-model-id", default=None)
+    parser.add_argument("--last-identity-verified", action="store_true")
+    parser.add_argument("--last-thinking", default="UNKNOWN")
+    parser.add_argument("--summary", default="")
+    parser.add_argument("--next-client", default="Unknown")
+    parser.add_argument("--next-provider", default=None)
+    parser.add_argument("--next-model-profile", default="Unknown")
+    parser.add_argument("--next-model-id", default=None)
+    parser.add_argument("--next-identity-verified", action="store_true")
+    parser.add_argument("--next-thinking", default="UNKNOWN")
+    parser.add_argument("--next-goal", default="Continue the next approved stage")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    if not TASK_RE.fullmatch(args.task_id):
+        raise SystemExit("task_id must match TASK-YYYYMMDD-TOPIC")
     project_root = Path(args.project_root).resolve()
     handoffs_dir = project_root / "handoffs"
     task_dir = handoffs_dir / args.task_id
-    (task_dir / "reviews").mkdir(parents=True, exist_ok=True)
+    artifacts_dir = task_dir / "artifacts"
+    decisions_dir = task_dir / "decisions"
+    reviews_dir = task_dir / "reviews"
+    for directory in (artifacts_dir, decisions_dir, reviews_dir):
+        directory.mkdir(parents=True, exist_ok=True)
 
-    now_iso = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-    repos_meta: dict[str, Any] = {}
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    repos: dict[str, Any] = {}
     diff_blocks: list[str] = []
+    skipped_paths: list[str] = []
 
-    primary_snap = collect_repo_snapshot(project_root)
-    repos_meta["primary"] = {
-        "branch": primary_snap["branch"],
-        "sha": primary_snap["sha"],
-        "dirty": primary_snap["dirty"],
-    }
-    diff_blocks.append(f"### primary ({project_root.name})\n{primary_snap['diff_stat']}")
+    primary, primary_diff, primary_skipped = collect_repo_snapshot(project_root, "primary", "primary")
+    repos["primary"] = primary
+    diff_blocks.append(f"### primary\n{primary_diff}")
+    skipped_paths.extend(primary_skipped)
 
-    for item in args.repo or []:
+    for item in args.repo:
         if "=" not in item:
-            raise ValueError(f"--repo 格式应为 name=/path/to/repo，收到: {item}")
+            raise SystemExit(f"--repo must be name=/path, got: {item}")
         name, raw_path = item.split("=", 1)
-        snap = collect_repo_snapshot(Path(raw_path).resolve())
-        repos_meta[name] = {
-            "branch": snap["branch"],
-            "sha": snap["sha"],
-            "dirty": snap["dirty"],
-        }
-        diff_blocks.append(f"### {name} ({Path(raw_path).name})\n{snap['diff_stat']}")
+        snapshot, diff_text, skipped = collect_repo_snapshot(Path(raw_path).resolve(), name, name)
+        repos[name] = snapshot
+        diff_blocks.append(f"### {name}\n{diff_text}")
+        skipped_paths.extend([f"{name}/{entry}" for entry in skipped])
 
-    test_output = "(未提供测试日志，请先运行确定性校验)"
-    test_status = "未运行"
+    all_diff = "\n\n".join(diff_blocks)
+    diff_path = task_dir / "diff.patch"
+    diff_path.write_text(all_diff, encoding="utf-8")
+    diff_sha = sha256_text(all_diff)
+
+    validation_status = args.test_status
+    validation_checks: list[dict[str, Any]] = []
+    test_excerpt = "(not run)"
     if args.test_log:
         log_path = Path(args.test_log)
-        if log_path.exists():
+        if log_path.exists() and log_path.is_file():
             lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            tail = lines[-60:] if len(lines) > 60 else lines
-            test_output = "\n".join(tail)
-            test_status = args.test_status or "已附运行日志（截取尾部 60 行）"
+            test_excerpt = redact_log("\n".join(lines[-100:]))
+            if validation_status == "not_run":
+                validation_status = "partial"
+            validation_checks.append({
+                "command": args.test_command or "(command not recorded)",
+                "status": validation_status,
+                "exit_code": args.test_exit_code,
+                "environment": args.test_environment,
+                "executed_at": now,
+                "evidence_path": str(log_path),
+            })
+    elif args.test_command or args.test_exit_code is not None:
+        validation_checks.append({
+            "command": args.test_command or "(command not recorded)",
+            "status": validation_status,
+            "exit_code": args.test_exit_code,
+            "environment": args.test_environment,
+            "executed_at": now if validation_status != "not_run" else None,
+            "evidence_path": None,
+        })
 
-    state: dict[str, Any] = {
-        "schema_version": "1.0.0",
+    state = {
+        "schema_version": "1.1.0",
         "task_id": args.task_id,
         "title": args.title or args.task_id,
+        "project": {
+            "id": args.project_id or project_root.name,
+            "name": args.project_name or project_root.name,
+        },
         "vertical_domain": args.vertical_domain,
         "mode": args.mode,
         "risk_level": args.risk_level,
         "stage": args.stage,
+        "task_status": args.task_status,
         "gate_status": args.gate_status,
-        "working_branch": primary_snap["branch"],
-        "repos": repos_meta,
+        "working_branch": primary["branch"],
+        "repos": repos,
         "artifacts": {
             "plan_doc_path": args.plan_doc,
+            "task_doc_path": args.task_doc,
             "frozen_decisions_path": args.frozen_doc,
             "evidence_bundle_path": f"handoffs/{args.task_id}/evidence-bundle.md",
+            "diff_path": f"handoffs/{args.task_id}/diff.patch",
             "test_report_path": args.test_log,
             "next_prompt_path": f"handoffs/{args.task_id}/next-prompt.md",
         },
-        "frozen_decisions": args.decision or [],
-        "retry_control": {
-            "retry_count": args.retry_count,
-            "max_retries": 3,
-            "last_error_signature": args.error_sig,
-            "model_escalation_level": 0,
-        },
+        "frozen_decisions": args.decision,
         "last_hop": {
             "client": args.last_client,
-            "model": args.last_model,
+            "provider": args.last_provider,
+            "model_profile": args.last_model_profile,
+            "runtime_model_id": args.last_model_id,
+            "identity_verified": args.last_identity_verified,
+            "verified_at": now if args.last_identity_verified else None,
             "thinking": args.last_thinking,
-            "summary": args.summary or "",
+            "summary": args.summary,
         },
         "next_hop": {
             "client": args.next_client,
-            "model": args.next_model,
+            "provider": args.next_provider,
+            "model_profile": args.next_model_profile,
+            "runtime_model_id": args.next_model_id,
+            "identity_verified": args.next_identity_verified,
+            "verified_at": now if args.next_identity_verified else None,
             "thinking": args.next_thinking,
-            "goal": args.next_goal or f"完成 {args.stage} 阶段审查/实施",
+            "goal": args.next_goal,
         },
-        "updated_at": now_iso,
+        "writer_lease": {
+            "status": "free",
+            "client": None,
+            "model_profile": None,
+            "runtime_model_id": None,
+            "scope": [],
+            "acquired_at": None,
+            "expires_at": None,
+        },
+        "review_policy": {
+            "required_independent_review": True,
+            "reviewer_read_only": True,
+            "author_models": [],
+            "excluded_reviewers": [],
+        },
+        "authorization": {
+            "authorized_actions": [],
+            "denied_actions": [],
+            "authorized_by": None,
+            "authorized_at": None,
+        },
+        "validation": {
+            "status": validation_status,
+            "checks": validation_checks,
+        },
+        "retry_control": {
+            "retry_count": 0,
+            "max_retries": 3,
+            "last_error_signature": None,
+            "model_escalation_level": 0,
+        },
+        "handoff": {
+            "protocol_version": "1.1.0",
+            "state_revision": 1,
+            "baseline_policy": "ignore_handoff_metadata_only",
+            "previous_state_sha": None,
+            "captured_at": now,
+        },
+        "updated_at": now,
     }
 
     (task_dir / "state.json").write_text(
@@ -158,128 +341,98 @@ def build_handoff(args: argparse.Namespace) -> None:
         encoding="utf-8",
     )
 
-    repos_table_lines = ["| 仓库 | 分支 | Commit SHA | 工作区状态 |", "| :--- | :--- | :--- | :--- |"]
-    for name, info in repos_meta.items():
-        dirty_text = "有未提交改动" if info["dirty"] else "干净"
-        repos_table_lines.append(f"| `{name}` | `{info['branch']}` | `{info['sha'][:12]}` | {dirty_text} |")
+    repo_lines = [
+        "| 仓库 | 角色 | URL | 分支 | 基线 SHA | 观察 HEAD | 工作区 |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for name, item in repos.items():
+        dirty = "dirty" if item["dirty"] else "clean"
+        repo_lines.append(
+            f"| {name} | {item['role']} | {item['url'] or 'UNKNOWN'} | "
+            f"{item['branch']} | {item['sha']} | {item['observed_head_sha']} | {dirty} |"
+        )
 
-    evidence_md = f"""# 证据包（Evidence Bundle）：{args.task_id}
+    changed_lines = []
+    for name, item in repos.items():
+        for path in item["changed_paths"]:
+            changed_lines.append(f"- {name}: {path}")
+    if not changed_lines:
+        changed_lines = ["- (no changed files detected)"]
 
-> **生成时间**：{now_iso}  
-> **当前阶段**：{args.stage} ｜ **研发模式**：{args.mode} ｜ **风险等级**：{args.risk_level}  
-> **上一棒执行**：{args.last_client} / {args.last_model}（{args.last_thinking}）
+    evidence = f"""# Evidence Bundle: {args.task_id}
 
-## 1. 仓库基线快照（Commit SHA）
-{chr(10).join(repos_table_lines)}
+生成时间：{now}
+阶段：{args.stage}；模式：{args.mode}；风险：{args.risk_level}
 
-## 2. 本轮变更摘要（`git diff --stat`）
-```text
-{chr(10).join(diff_blocks)}
-```
+## 仓库快照
 
-## 3. 确定性校验与运行证据（0 Token 前置门禁）
-* **校验状态**：{test_status}
-* **测试/日志摘要**：
-```text
-{test_output}
-```
+{chr(10).join(repo_lines)}
 
-## 4. 关键契约与文档指针（Pointer-First）
-* **方案/需求文档**：`{args.plan_doc or '未指定'}`
-* **人工冻结裁定**：`{args.frozen_doc or '未指定'}`
-* **独立评审留档**：`handoffs/{args.task_id}/reviews/`
+## 变更文件
+
+{chr(10).join(changed_lines)}
+
+## Diff
+
+- 路径：handoffs/{args.task_id}/diff.patch
+- SHA-256：{diff_sha}
+- 总大小：{len(all_diff.encode('utf-8'))} bytes
+
+## 确定性校验
+
+- 状态：{validation_status}
+- 命令：{args.test_command or '(not recorded)'}
+- 环境：{args.test_environment or '(not recorded)'}
+- 退出码：{args.test_exit_code if args.test_exit_code is not None else '(not recorded)'}
+- 日志摘要：
+
+~~~text
+{test_excerpt}
+~~~
+
+## 未包含文件
+
+{chr(10).join('- ' + p for p in skipped_paths) if skipped_paths else '- (none)'}
+
+注意：未执行的测试、构建、联调和验收不构成通过证据。生成后仍须人工检查 Diff 是否包含密钥、隐私数据或不属于任务范围的文件。
 """
-    (task_dir / "evidence-bundle.md").write_text(evidence_md, encoding="utf-8")
+    (task_dir / "evidence-bundle.md").write_text(evidence, encoding="utf-8")
 
-    next_prompt_md = f"""# 下一棒接力卡（Next Hop Prompt）：{args.task_id}
+    prompt = f"""# 下一棒接力卡：{args.task_id}
 
-> **目标客户端**：{args.next_client}  
-> **推荐模型与思考等级**：{args.next_model}（{args.next_thinking}）  
-> **研发模式 / 风险等级**：{args.mode} / {args.risk_level}  
-> **本轮任务目标**：{state['next_hop']['goal']}
+目标客户端：{args.next_client}
+模型 Profile：{args.next_model_profile}；实际模型 ID：{args.next_model_id or 'UNKNOWN'}
+思考档位：{args.next_thinking}；模式/风险：{args.mode} / {args.risk_level}
+唯一目标：{args.next_goal}
 
-## 必读上下文（仅读以下指针，勿凭空猜测）
-1. 状态锚点：`handoffs/{args.task_id}/state.json`
-2. 证据包：`handoffs/{args.task_id}/evidence-bundle.md`
-3. 核心契约文档：`{args.plan_doc or '见 state.json'}`
-4. 已冻结人工裁定：`{args.frozen_doc or '见 state.json'}`
+按顺序读取 handoffs/ACTIVE_TASK.json、handoffs/{args.task_id}/state.json、evidence-bundle.md 和 diff.patch，再读取 state 指向的 Specs、冻结裁定与项目 Adapter。
 
-## 不可突破的硬约束
-* 严格遵守已冻结的人工裁定，不得擅自推翻或放宽边界口径。
-* 遵循独立评审铁律：如当前会话无法直接访问源码或服务，且证据包中缺少关键 Diff 或实测日志，**必须判定证据不足并退回补证，严禁放行**。
-* 多仓联动一律以 `state.json` 中记录的各仓 Commit SHA 为准。
+接手前核对 task_id、仓库 URL、分支、完整 SHA、当前 HEAD、工作区状态、模型身份、工具权限和 writer_lease。除 handoffs/** 元数据外出现任何基线变化，先暂停并重新评估。
 
-## 期望输出格式（便于直接落盘与接力）
-1. **结论与门禁状态**：`approved` / `rejected` / `blocked`（一句话说明原因）。
-2. **结构化交付正文 / 评审意见**：按 P0 / P1 / P2 列出具体文件与修改要求，或给出可直接落盘的 Markdown 正文。
-3. **本轮新增冻结裁定（≤ 10 行）**：供写入 `state.json` 与人工裁定基线。
+只完成 next_hop.goal，不扩大文件范围，不改变冻结裁定，不执行未授权的数据库、生产、资金、交易、部署或 CI/CD 操作。Reviewer 对被审产物只读；证据不足时标记 blocked / not_run。
+
+完成后更新 artifacts/ 或 reviews/、state.json、evidence-bundle.md 和 next-prompt.md；记录真实 Diff、命令、退出码、未验证项，并释放 writer_lease。
 """
-    (task_dir / "next-prompt.md").write_text(next_prompt_md, encoding="utf-8")
+    (task_dir / "next-prompt.md").write_text(prompt, encoding="utf-8")
 
-    active_pointer = {
-        "active_task_id": args.task_id,
-        "state_path": f"handoffs/{args.task_id}/state.json",
-        "evidence_bundle_path": f"handoffs/{args.task_id}/evidence-bundle.md",
-        "next_prompt_path": f"handoffs/{args.task_id}/next-prompt.md",
-        "mode": args.mode,
-        "risk_level": args.risk_level,
-        "stage": args.stage,
-        "next_hop": state["next_hop"],
-        "updated_at": now_iso,
-    }
+    active = (
+        {"active_task_id": None, "state_path": None, "updated_at": now}
+        if args.task_status in {"COMPLETED", "CANCELLED"}
+        else {
+            "active_task_id": args.task_id,
+            "state_path": f"handoffs/{args.task_id}/state.json",
+            "updated_at": now,
+        }
+    )
+    handoffs_dir.mkdir(parents=True, exist_ok=True)
     (handoffs_dir / "ACTIVE_TASK.json").write_text(
-        json.dumps(active_pointer, ensure_ascii=False, indent=2) + "\n",
+        json.dumps(active, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    print(f"[OK] 已生成统一交接包: {task_dir}")
-    print(f"[OK] 已刷新活跃指针: {handoffs_dir / 'ACTIVE_TASK.json'}")
 
-
-def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="生成统一 handoffs/ 交接包并支持旧目录归档")
-    p.add_argument("--project-root", default=".", help="目标项目根目录")
-    p.add_argument("--migrate-legacy", action="store_true", help="将旧 review-handoffs/ 与 handoff-packs/ 无损归档至 handoffs/_archive/")
-    p.add_argument("--task-id", help="任务编号，例如 TASK-20261201-BACKTEST-TRADING-DESIGN")
-    p.add_argument("--title", default="", help="任务标题")
-    p.add_argument("--vertical-domain", default=None, help="垂直领域，如 finance")
-    p.add_argument("--mode", default="HYBRID", choices=["HYBRID", "GPT_FULL", "GEMINI_FULL"])
-    p.add_argument("--risk-level", default="L2", choices=["L1", "L2", "L3"])
-    p.add_argument("--stage", default="code_review")
-    p.add_argument("--gate-status", default="waiting_review")
-    p.add_argument("--plan-doc", default=None, help="核心需求/设计文档相对路径")
-    p.add_argument("--frozen-doc", default=None, help="人工冻结裁定文档相对路径")
-    p.add_argument("--test-log", default=None, help="测试/校验日志文件路径")
-    p.add_argument("--test-status", default=None, help="测试校验结论")
-    p.add_argument("--repo", action="append", help="关联子仓，格式 name=/path/to/repo，可多次传入")
-    p.add_argument("--decision", action="append", help="本轮冻结裁定条目，可多次传入")
-    p.add_argument("--last-client", default="Codex")
-    p.add_argument("--last-model", default="Astra")
-    p.add_argument("--last-thinking", default="High")
-    p.add_argument("--summary", default="")
-    p.add_argument("--next-client", default="ChatGPT 网页")
-    p.add_argument("--next-model", default="Sol")
-    p.add_argument("--next-thinking", default="High")
-    p.add_argument("--next-goal", default="")
-    p.add_argument("--retry-count", type=int, default=0)
-    p.add_argument("--error-sig", default=None)
-    return p.parse_args()
-
-
-def main() -> None:
-    args = parse_args()
-    project_root = Path(args.project_root).resolve()
-    if args.migrate_legacy:
-        moved = migrate_legacy_dirs(project_root)
-        if moved:
-            for m in moved:
-                print(f"[ARCHIVED] {m}")
-        else:
-            print("[INFO] 未发现需要归档的旧交接目录。")
-        if not args.task_id:
-            return
-    if not args.task_id:
-        raise SystemExit("请提供 --task-id（或单独使用 --migrate-legacy 归档旧目录）。")
-    build_handoff(args)
+    print(f"[OK] Handoff written: {task_dir}")
+    print(f"[OK] Active pointer updated: {handoffs_dir / 'ACTIVE_TASK.json'}")
+    print("[NOTE] No tests, builds, services, database operations, CI/CD, or deployments are executed by this script.")
 
 
 if __name__ == "__main__":

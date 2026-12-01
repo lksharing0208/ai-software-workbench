@@ -8,7 +8,7 @@
 3. 在自然语言中指定 HYBRID、GPT_FULL 或 GEMINI_FULL；未指定时沿用项目配置/任务检查点中的模式。
 4. 通过 skills/ai-rd-workflow 按意图加载一个主 Skill，跨阶段任务按 docs/通用 Skills 链路实施规范.md 推进。
 5. 只有项目 Adapter 声明的领域才加载 verticals/<domain>/。
-6. 将真实 Diff、独立 Review、测试/联调证据及交付记录归档到业务仓库同一 task_id。
+6. 跨客户端任务状态统一落在编排仓库 handoffs/<TASK_ID>/；业务 Specs、源码和真实验证证据仍归各自业务仓库。按《网页端与客户端协同接力规范》完成 SHA 核验和接力。
 
 ## 目录
 | 目录 | 职责 |
@@ -45,4 +45,5 @@ python3 scripts/package_clients.py
 - [通用 Skills 生成垂直领域教程](docs/通用%20Skills%20生成垂直领域教程.md)
 - [AI 金融投资研发助手自动化全链路实施升级计划](docs/AI%20金融投资研发助手%20—%20自动化全链路实施升级计划.md)
 - [工作台运行与项目接入手册](docs/工作台运行与项目接入手册.md)
+- [网页端与客户端协同接力规范](docs/网页端与客户端协同接力规范.md)
 - [工作台治理与复盘记录](docs/工作台治理与复盘记录.md)
