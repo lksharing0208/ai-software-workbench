@@ -15,8 +15,7 @@
 
 在现有 handoffs 协议 v1.1.0、Skills、模型路由规范和项目 Adapter 基础上，建立安全、可恢复、可审计的双终端研发工作流：
 
-- Codex：任务规划、工程勘探、独立 Review、验收和交付把关。
-- Antigravity CLI（AGY）：按任务授权和路由 Profile 执行设计、编码、测试修复等工作。
+- Codex CLI 与 Antigravity CLI（AGY）均可按任务角色承担勘探、设计、实施、测试、Review、联调、验收和交付；具体由执行引擎拓扑与角色模型路由决定。既有 HYBRID 默认路由仍可采用 Codex 与 AGY 分阶段协作，但不得将某一引擎永久限定为实施者或 Reviewer。
 - Python Runtime：只负责确定性调度、状态更新、进程监管、门禁和证据编排，不承担模型推理。
 - Git、测试、安全扫描：提供可复核的确定性证据。
 - 人工：控制高风险授权、最终验收和 main 提交。
@@ -87,18 +86,18 @@
         +-------+--------+
         |                |
         v                v
-[3A. AGY 执行器]   [3B. 确定性工具]
-模型路由、实施、修复  Git / 测试 / 构建 / 安全扫描
-        |                |
-        +-------+--------+
-                |
-                v
+[3A. Codex Adapter] [3B. AGY Adapter] [3C. 确定性工具]
+按角色动态调用        按角色动态调用      Git / 测试 / 构建 / 安全扫描
+        |                  |                    |
+        +------------------+--------------------+
+                           |
+                           v
 [4. 证据固化]
 多仓 SHA / Diff SHA-256 / 日志 / 测试结果 / 未验证项
-                |
-                v
-[5. Codex 独立 Review]
-独立进程 / 固定 SHA / 只读沙箱 / 结构化裁决
+                           |
+                           v
+[5. 独立 Review Router]
+按作者集合选择 Codex / AGY 合格 Reviewer；独立进程 / 固定 SHA / 只读沙箱
                 |
         +-------+--------+
         |        |       |
@@ -244,8 +243,10 @@ Review 调用约束：
 runtime/tools/cli_bridge.py 提供统一适配接口，不将供应商 CLI 参数泄漏到状态机：
 
 - probe_capabilities()：版本、平台、模型列表、支持参数、沙箱状态。
-- run_implementer()：按路由策略调用 AGY。
-- run_reviewer()：调用独立 Codex Review 进程。
+- run_implementer(role_assignment)：按角色分配调用 Codex 或 AGY，不固定某个实施引擎。
+- run_reviewer(review_assignment)：按作者集合、workflow_mode 和 execution_topology 选择合格 Reviewer，不固定为 Codex。
+- run_codex() / run_antigravity()：分别封装各自 CLI 的版本、模型、effort、沙箱、输出和退出码。
+- run_role()：统一执行角色任务，并将引擎和供应商 CLI 参数隔离在 Adapter 内。
 - terminate_process_tree()：超时后终止整个子进程树并确认无残留写进程。
 - parse_result()：解析结构化结果、stderr、退出码、usage 和拒绝状态。
 - collect_telemetry()：记录本次真实调用证据。
@@ -258,7 +259,7 @@ runtime/tools/cli_bridge.py 提供统一适配接口，不将供应商 CLI 参�
 
 ### 5.1 路由规范
 
-docs/多模型路由与成本控制规范.md 是唯一模型路由策略来源。本方案只实现执行适配和策略解析，不复制或重定义 Profile 能力表。
+docs/多模型路由与成本控制规范.md 是唯一模型生态路由策略来源。本方案只实现执行适配和策略解析，不复制或重定义 Profile 能力表。执行引擎拓扑（CODEX_ANTIGRAVITY / CODEX_ONLY / ANTIGRAVITY_ONLY）与终端组织（SINGLE_TERMINAL / MULTI_TERMINAL）是独立维度，统一定义见《多引擎多终端自动化研发执行架构方案》。本文件的路由表描述既有模式下的默认阶段分工，不得将其解释为 Codex 永远只负责 Review、AGY 永远只负责实施。
 
 | 风险/模式 | 研发路径 | Review 路径 | 自动化约束 |
 |---|---|---|---|
