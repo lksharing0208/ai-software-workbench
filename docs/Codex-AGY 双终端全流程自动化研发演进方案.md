@@ -623,3 +623,12 @@ Schema 变更属于独立实施任务；本次文档修订不直接修改现有 
 - 启用自动提交、自动推送、部署或生产操作。
 
 任何阶段如发现现有项目 Specs 与通用方案冲突，以项目当前冻结的人工裁定和业务 Specs 为准；冲突必须显式记录，不允许 Runtime 自动选择对业务影响更大的解释。
+
+
+---
+
+## 方案扩展：单引擎、双引擎与多终端自动化
+
+本文件定义 Codex CLI 与 Antigravity CLI 的双终端安全基线、状态管理、CLI Adapter 和实施阶段。其上层统一执行架构、/plan 与 /goal 命令契约、CODEX_ANTIGRAVITY / CODEX_ONLY / ANTIGRAVITY_ONLY 三种执行引擎模式、SINGLE_TERMINAL / MULTI_TERMINAL 终端组织、角色模型动态路由及 Windows / macOS / Linux 适配，统一见 [多引擎多终端自动化研发执行架构方案](多引擎多终端自动化研发执行架构方案.md)。
+
+两份方案分工：本文件是双 CLI 安全和 Runtime 演进基线；多引擎方案是面向用户命令、角色分配、终端拓扑和跨平台执行的上层架构。两者共同遵守现有 HYBRID / GPT_FULL / GEMINI_FULL 路由、handoff 单一状态源、独立 Review 和风险授权规则。
