@@ -3,6 +3,7 @@
 > **适用范围**：ai-software-workbench 及通过项目 Adapter 接入的业务仓库  
 > **主分支策略**：统一使用 main；不创建长期或临时命名分支；隔离实施使用基于冻结 SHA 的 detached worktree  
 > **配套规范**：docs/多模型路由与成本控制规范.md、docs/网页端与客户端协同接力规范.md、docs/基于 LangGraph 的 AI 研发助手演进方案.md  
+> **实施计划**：[多引擎多终端自动化研发实施计划](多引擎多终端自动化研发实施计划.md)  
 > **修订日期**：2026-12-02  
 > **状态**：已完成静态独立 Review；按 F01–F14 修订方案；运行时代码尚未实施  
 > **独立 Review 报告**：[Codex-AGY 双终端全流程自动化研发演进方案独立 Review](reviews/Codex-AGY 双终端全流程自动化研发演进方案独立Review.md)
