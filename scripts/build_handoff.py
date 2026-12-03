@@ -9,9 +9,15 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Optional
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
+from runtime.security.content_scan import redact_sensitive_text, scan_text, summarize_findings
 from handoff_state import (
     atomic_write_text, exclusive_file_lock, initialize_state_if_absent, read_state_with_sha,
 )
@@ -95,7 +101,13 @@ def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, A
     _, head, _ = run_git(repo, ["rev-parse", "HEAD"])
     # Handoff state is workflow metadata, not a project source change. Exclude it
     # from the frozen source snapshot so the builder never fingerprints itself.
-    source_pathspec = [".", ":(exclude)handoffs"]
+    source_pathspec = [
+        ".",
+        ":(exclude)handoffs",
+        ":(exclude)automation/handoffs",
+        ":(exclude)automation/plans",
+        ":(exclude)automation/artifacts",
+    ]
     _, status, _ = run_git(
         repo, ["status", "--porcelain=v1", "--untracked-files=all", "--", *source_pathspec]
     )
@@ -104,6 +116,8 @@ def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, A
     _, origin_url, _ = run_git(repo, ["remote", "get-url", "origin"])
     if not origin_url:
         raise ValueError(f"Repository {name} has no origin URL; a real repository URL is required.")
+    if scan_text(origin_url):
+        raise ValueError(f"Repository {name} origin URL contains credential-like content; remove credentials from the remote URL.")
 
     _, untracked_output, _ = run_git(
         repo, ["ls-files", "--others", "--exclude-standard", "--", *source_pathspec]
@@ -112,6 +126,12 @@ def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, A
     patches = [tracked_diff] if tracked_diff else []
     skipped: list[str] = []
     changed_paths = [line[3:].strip() for line in status.splitlines() if len(line) > 3]
+    sensitive_tracked_paths = [path for path in changed_paths if SECRET_PATH_RE.search(path)]
+    if sensitive_tracked_paths:
+        raise ValueError(
+            f"Repository {name} has changed sensitive paths; evidence collection is blocked: "
+            + ", ".join(sorted(sensitive_tracked_paths))
+        )
 
     for relative_path in untracked:
         patch, reason = safe_untracked_patch(repo, relative_path)
@@ -121,7 +141,17 @@ def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, A
             patches.append(patch)
             changed_paths.append(relative_path)
 
+    sensitive_untracked_paths = [entry.split(": ", 1)[0] for entry in skipped if entry.endswith(": sensitive-path")]
+    if sensitive_untracked_paths:
+        raise ValueError(
+            f"Repository {name} has untracked sensitive paths; evidence collection is blocked: "
+            + ", ".join(sorted(sensitive_untracked_paths))
+        )
+
     diff_text = "\n".join(part for part in patches if part)
+    secret_findings = scan_text(diff_text)
+    if secret_findings:
+        raise ValueError(f"Repository {name} Diff blocked: {summarize_findings(secret_findings)}")
     diff_size = len(diff_text.encode("utf-8"))
     if diff_size > MAX_REPO_DIFF_BYTES:
         raise ValueError(
@@ -285,7 +315,10 @@ def main() -> None:
             log_path = Path(args.test_log)
             if log_path.exists() and log_path.is_file():
                 lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-                test_excerpt = redact_log("\n".join(lines[-100:]))
+                test_excerpt = redact_sensitive_text(redact_log("\n".join(lines[-100:])))
+                remaining_findings = scan_text(test_excerpt)
+                if remaining_findings:
+                    raise SystemExit("BLOCKED: test log contains sensitive content after redaction; " + summarize_findings(remaining_findings))
                 test_log_display = display_path(log_path, project_root)
                 if validation_status == "not_run":
                     validation_status = "partial"
