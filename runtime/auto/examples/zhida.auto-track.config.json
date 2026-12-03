@@ -1,0 +1,73 @@
+{
+  "domain": "zhida",
+  "environment": "isolated-test",
+  "codex_model": "gpt-6.2-astra",
+  "alternate_review_models": [],
+  "agy_worktree_edit": true,
+  "repos": {
+    "kunlun": {
+      "path": "../kunlun",
+      "url": "https://github.com/lksharing0208/kunlun.git",
+      "branch": "main",
+      "allow": [
+        "src"
+      ],
+      "gate_backend": "local-isolated",
+      "gates": [
+        [
+          "mvn",
+          "-o",
+          "test"
+        ]
+      ]
+    },
+    "kunlun-tenant": {
+      "path": "../kunlun-tenant",
+      "url": "https://github.com/lksharing0208/kunlun-tenant.git",
+      "branch": "main",
+      "allow": [
+        "src"
+      ],
+      "gate_backend": "local-isolated",
+      "gates": [
+        [
+          "mvn",
+          "-o",
+          "test"
+        ]
+      ]
+    },
+    "pangu-crm-mgt": {
+      "path": "../pangu-crm-mgt",
+      "url": "https://github.com/lksharing0208/pangu-crm-mgt.git",
+      "branch": "main",
+      "allow": [
+        "src"
+      ],
+      "gate_backend": "local-isolated",
+      "gates": [
+        [
+          "mvn",
+          "-o",
+          "test"
+        ]
+      ]
+    },
+    "zhuanxu": {
+      "path": "../zhuanxu",
+      "url": "https://github.com/lksharing0208/zhuanxu.git",
+      "branch": "main",
+      "allow": [
+        "src"
+      ],
+      "gate_backend": "local-isolated",
+      "gates": [
+        [
+          "mvn",
+          "-o",
+          "test"
+        ]
+      ]
+    }
+  }
+}

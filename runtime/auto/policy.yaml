@@ -1,0 +1,12 @@
+# Track B 全自动研发安全与成本策略配置
+max_gate_rounds: 4
+max_review_revisions: 3
+max_design_rounds: 3
+max_arbitrations_per_revision: 3
+gate_timeout_seconds: 600
+print_timeout_minutes: 15
+max_file_bytes: 524288
+max_context_bytes: 2000000
+whitelist_violation_policy: rollback
+target_deterministic_intercept: 0.70
+target_high_cost_share: 0.25

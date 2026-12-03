@@ -1,0 +1,17 @@
+{
+  "sandbox": true,
+  "toolPermission": "request-review",
+  "permissions": {
+    "allow": [
+      "read_file(*)"
+    ],
+    "deny": [
+      "write_file(*)",
+      "edit_file(*)",
+      "command(*)",
+      "mcp(*)",
+      "read_url(*)",
+      "execute_url(*)"
+    ]
+  }
+}

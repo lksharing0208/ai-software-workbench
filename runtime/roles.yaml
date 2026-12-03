@@ -1,0 +1,9 @@
+# 任务阶段 → [角色, 默认执行引擎, 逻辑模型档位, 思考档位, 互斥评审角色]
+# risk / risk_* 表示由 runtime.config 按任务风险等级（L1/L2/L3）与重试轮次动态绑定
+DESIGN: ["architect", "codex", "Astra", "risk_design", "design-reviewer"]
+DESIGN_REVIEW: ["design-reviewer", "agy", "risk_design_review", "risk_design_review", "arbiter"]
+IMPLEMENT: ["implementer", "agy", "risk", "risk", "code-reviewer"]
+DETERMINISTIC_GATE: ["runner", "python", "none", "none", null]
+BUILD_HANDOFF: ["runner", "python", "none", "none", null]
+CODE_BLIND_REVIEW: ["code-reviewer", "codex", "Astra", "risk_code_review", null]
+DELIVERY: ["delivery", "python", "none", "none", null]

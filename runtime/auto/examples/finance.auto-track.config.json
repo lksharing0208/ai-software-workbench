@@ -1,0 +1,107 @@
+{
+  "domain": "finance",
+  "environment": "isolated-test",
+  "codex_model": "gpt-6.2-astra",
+  "alternate_review_models": [],
+  "agy_worktree_edit": true,
+  "repos": {
+    "primary": {
+      "path": ".",
+      "url": "https://github.com/lksharing0208/ai-financial-investment-assistant.git",
+      "branch": "main",
+      "allow": [
+        "ai-agent",
+        "docs/screener"
+      ],
+      "gate_backend": "local-isolated",
+      "gates": [
+        [
+          "python3",
+          "-m",
+          "compileall",
+          "-q",
+          "ai-agent"
+        ]
+      ]
+    },
+    "backend": {
+      "path": "./ai-finance-backend",
+      "url": "https://github.com/lksharing0208/ai-finance-backend.git",
+      "branch": "main",
+      "allow": [
+        "app",
+        "tests"
+      ],
+      "gate_backend": "local-isolated",
+      "readonly_deps": [
+        ".venv"
+      ],
+      "gates": [
+        [
+          "pytest",
+          "-q"
+        ]
+      ]
+    },
+    "front": {
+      "path": "./ai-finance-frontend",
+      "url": "https://github.com/lksharing0208/ai-finance-front.git",
+      "branch": "main",
+      "allow": [
+        "src",
+        "tests"
+      ],
+      "gate_backend": "local-isolated",
+      "readonly_deps": [
+        "node_modules"
+      ],
+      "gates": [
+        [
+          "npm",
+          "run",
+          "typecheck"
+        ],
+        [
+          "npm",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    "mcp": {
+      "path": "./mcp-server-finance-data",
+      "url": "https://github.com/lksharing0208/mcp-server-finance-data.git",
+      "branch": "main",
+      "allow": [
+        "src",
+        "tests"
+      ],
+      "gate_backend": "local-isolated",
+      "readonly_deps": [
+        ".venv"
+      ],
+      "gates": [
+        [
+          "pytest",
+          "-q"
+        ]
+      ]
+    },
+    "specs": {
+      "path": "./specs",
+      "url": "https://github.com/lksharing0208/ai-finance-assistant.git",
+      "branch": "main",
+      "allow": [
+        "docs"
+      ],
+      "gate_backend": "local-isolated",
+      "gates": [
+        [
+          "git",
+          "status",
+          "--short"
+        ]
+      ]
+    }
+  }
+}

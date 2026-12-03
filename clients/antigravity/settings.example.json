@@ -1,0 +1,31 @@
+{
+  "sandbox": true,
+  "toolPermission": "accept-edits",
+  "permissions": {
+    "allow": [
+      "read_file(*)",
+      "write_file(*)",
+      "edit_file(*)",
+      "command(python3 -m pytest*)",
+      "command(python3 -m unittest*)",
+      "command(pytest*)",
+      "command(npm run typecheck*)",
+      "command(npm run build*)",
+      "command(mvn -o test*)"
+    ],
+    "deny": [
+      "command(rm -rf *)",
+      "command(sudo *)",
+      "command(git push*)",
+      "command(git merge*)",
+      "command(git rebase*)",
+      "command(git reset --hard*)",
+      "command(git clean -fd*)",
+      "command(alembic upgrade*)",
+      "command(alembic downgrade*)",
+      "command(psql*)",
+      "mcp(*)",
+      "execute_url(*)"
+    ]
+  }
+}
