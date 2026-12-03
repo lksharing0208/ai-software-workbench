@@ -15,6 +15,7 @@ class Operation(str, Enum):
     SERVICE_CALL = "service_call"
     GIT_COMMIT = "git_commit"
     GIT_PUSH = "git_push"
+    GIT_BRANCH_CREATE = "git_branch_create"
     MERGE = "merge"
     NETWORK_ACCESS = "network_access"
     DATABASE_WRITE = "database_write"
@@ -57,7 +58,9 @@ class PolicyDecision:
 
 HARD_DENY = frozenset({
     Operation.GIT_PUSH.value,
+    Operation.GIT_BRANCH_CREATE.value,
     Operation.MERGE.value,
+    Operation.SERVICE_CALL.value,
     Operation.NETWORK_ACCESS.value,
     Operation.DATABASE_WRITE.value,
     Operation.PRODUCTION_WRITE.value,

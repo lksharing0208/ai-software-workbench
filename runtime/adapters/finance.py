@@ -10,9 +10,10 @@ from runtime.adapters.project import ProjectContext, RepositoryBaseline
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 FINANCE_FORBIDDEN_ACTIONS = frozenset({
-    "git_push", "git_merge", "cicd", "deploy", "production_write",
-    "production_ddl", "real_trading", "broker_order", "funds_write",
-    "network_access", "bypass_sandbox", "skip_permissions",
+    "git_push", "git_merge", "git_branch_create", "merge", "service_call",
+    "cicd", "deploy", "production_write", "production_ddl", "real_trading",
+    "broker_order", "funds_write", "network_access", "bypass_sandbox",
+    "skip_permissions",
 })
 
 FINANCE_HUMAN_GATES = (

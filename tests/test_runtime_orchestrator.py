@@ -195,6 +195,39 @@ class RuntimeOrchestratorTests(unittest.TestCase):
         self.assertEqual("BLOCKED", result.status)
         self.assertIn("execution is disabled", result.reasons[0])
 
+    def test_verified_goal_records_approved_and_executing_before_executor(self) -> None:
+        from runtime.orchestrator import ApprovalProvider, GoalExecutor, ReadinessProvider, ReadinessReport
+
+        class Approved(ApprovalProvider):
+            def verify(self, task_id, approval_ref, required_human_gates):
+                return True
+
+        class Ready(ReadinessProvider):
+            def evaluate(self, plan):
+                return ReadinessReport(
+                    sandbox_status="VERIFIED", cli_status="VERIFIED",
+                    model_identity_status="VERIFIED", account_status="VERIFIED",
+                )
+
+        class Executor(GoalExecutor):
+            def execute(self, plan, project):
+                return {"started": True, "task_id": plan.task_id}
+
+        runtime = RuntimeOrchestrator(
+            self.store, readiness_provider=Ready(),
+            approval_provider=Approved(), executor=Executor(),
+        )
+        executable_project = replace(self.project, execution_enabled=True)
+        runtime.create_plan(self.plan, executable_project, explicit_user_opt_in=True)
+        result = runtime.execute_goal(
+            self.plan.task_id, executable_project,
+            explicit_user_opt_in=True, approval_ref="verified-host-approval",
+        )
+        self.assertEqual("EXECUTED", result.status)
+        state, _, _ = self.store.read_state(self.plan.task_id)
+        self.assertEqual("EXECUTING", state["task_status"])
+        self.assertEqual("verified-host-approval", state["approval_ref"])
+
     def test_goal_fails_closed_without_trusted_readiness_and_approval(self) -> None:
         from runtime.orchestrator import ApprovalProvider
 

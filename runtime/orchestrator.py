@@ -13,7 +13,7 @@ class ReadinessReport:
     sandbox_status: str = "UNKNOWN"
     cli_status: str = "UNKNOWN"
     model_identity_status: str = "UNKNOWN"
-    account_status: str = "UNKNOWN"
+    account_status: str = "NOT_REQUIRED"
     reasons: tuple[str, ...] = ()
 
 
@@ -123,16 +123,50 @@ class RuntimeOrchestrator:
             return GoalResult(task_id, "BLOCKED", (f"Frozen plan no longer matches the Project Adapter: {exc}",))
         readiness = self.readiness_provider.evaluate(plan)
         reasons = list(readiness.reasons)
-        for name, value in (
+        required_readiness = [
             ("sandbox", readiness.sandbox_status),
             ("CLI", readiness.cli_status),
             ("model identity", readiness.model_identity_status),
-            ("account", readiness.account_status),
-        ):
+        ]
+        if project.domain_id == "finance":
+            required_readiness.append(("account", readiness.account_status))
+        for name, value in required_readiness:
             if value != "VERIFIED":
                 reasons.append(f"{name} readiness is {value}, not VERIFIED.")
         if reasons:
             return GoalResult(task_id, "BLOCKED", tuple(reasons))
         if self.executor is None:
             return GoalResult(task_id, "BLOCKED", ("No trusted GoalExecutor is registered.",))
-        return GoalResult(task_id, "EXECUTED", execution_result=self.executor.execute(plan, project))
+        try:
+            current_state, revision, digest = self.state_store.read_state(task_id)
+            if current_state.get("task_status") == "PLANNED":
+                _, revision, digest = self.state_store.update_state(
+                    task_id,
+                    {"task_status": "APPROVED", "approval_ref": approval_ref},
+                    expected_revision=revision,
+                    expected_sha256=digest,
+                )
+            _, _, digest = self.state_store.update_state(
+                task_id,
+                {"task_status": "EXECUTING", "updated_by": "runtime-orchestrator"},
+                expected_revision=revision,
+                expected_sha256=digest,
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            return GoalResult(task_id, "BLOCKED", (f"Task state could not enter EXECUTING: {type(exc).__name__}",))
+        try:
+            result = self.executor.execute(plan, project)
+        except Exception as exc:
+            try:
+                failed_state, failed_revision, failed_digest = self.state_store.read_state(task_id)
+                if failed_state.get("task_status") == "EXECUTING":
+                    self.state_store.update_state(
+                        task_id,
+                        {"task_status": "FAILED", "last_error": type(exc).__name__},
+                        expected_revision=failed_revision,
+                        expected_sha256=failed_digest,
+                    )
+            except Exception:
+                pass
+            return GoalResult(task_id, "FAILED", (f"GoalExecutor failed: {type(exc).__name__}",))
+        return GoalResult(task_id, "EXECUTED", execution_result=result)

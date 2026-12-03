@@ -12,8 +12,9 @@ from runtime.adapters.project import ProjectContext, RepositoryBaseline
 _TASK_ID_RE = re.compile(r"^TASK-[0-9]{8}-[A-Z0-9-]+$")
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _FORBIDDEN_OPERATIONS = frozenset({
-    "git_push", "git_merge", "merge", "cicd", "deploy", "production_write",
-    "real_trading", "funds_write", "network_access", "bypass_sandbox",
+    "git_push", "git_merge", "git_branch_create", "merge", "service_call",
+    "cicd", "deploy", "production_write", "real_trading", "funds_write",
+    "network_access", "bypass_sandbox",
     "skip_permissions",
 })
 
@@ -157,6 +158,8 @@ class PlanValidator:
             raise PlanValidationError("Plan repositories must be non-empty and unique.")
         if not set(plan.human_gates).issubset(set(project.human_gates)):
             raise PlanValidationError("Plan references a human gate outside the Project Adapter.")
+        if not set(project.forbidden_actions).issubset(set(plan.forbidden_actions)):
+            raise PlanValidationError("Plan must preserve every Project Adapter forbidden action.")
         referenced_gates = {gate for step in plan.steps for gate in step.human_gate_ids}
         if not referenced_gates.issubset(set(plan.human_gates)):
             raise PlanValidationError("Plan-level human_gates must include every step-level human gate.")
