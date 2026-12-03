@@ -43,6 +43,7 @@ FINANCE_QUALITY_GATES = (
 
 def build_finance_project_context(
     project_id: str,
+    project_root: Path,
     repositories: Sequence[RepositoryBaseline],
 ) -> ProjectContext:
     """Build a plan-only Finance context from a separately resolved Project Adapter.
@@ -52,6 +53,9 @@ def build_finance_project_context(
     """
     if not project_id.strip():
         raise ValueError("A resolved Finance project_id is required.")
+    trusted_root = Path(project_root).resolve()
+    if not trusted_root.exists() or not trusted_root.is_dir():
+        raise ValueError("A resolved Finance project root directory is required.")
     if not repositories:
         raise ValueError("Finance automation requires a non-empty repository allowlist.")
     seen: set[str] = set()
@@ -65,6 +69,10 @@ def build_finance_project_context(
             raise ValueError(f"Finance repository baseline SHA is invalid: {repo.repository_id}")
         if not repo.path.exists() or not repo.path.is_dir():
             raise ValueError(f"Finance repository path is not available: {repo.repository_id}")
+        try:
+            repo.path.resolve().relative_to(trusted_root)
+        except ValueError as exc:
+            raise ValueError(f"Finance repository escapes the trusted project root: {repo.repository_id}") from exc
         if not repo.allowed_paths:
             raise ValueError(f"Finance repository requires an explicit file/path allowlist: {repo.repository_id}")
         for allowed in repo.allowed_paths:
@@ -76,6 +84,7 @@ def build_finance_project_context(
         project_id=project_id,
         domain_id="finance",
         adapter_id="ai-finance-investment-automation-rd",
+        project_root=trusted_root,
         planning_enabled=True,
         execution_enabled=False,
         repositories=tuple(repositories),

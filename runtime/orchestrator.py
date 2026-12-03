@@ -87,6 +87,8 @@ class RuntimeOrchestrator:
             raise PermissionError("The automated workflow must be explicitly selected by the user.")
         if not project.planning_enabled:
             raise PermissionError("The Project Adapter does not enable automated planning.")
+        if self.state_store.project_root != project.project_root.resolve():
+            raise PermissionError("Runtime state root must be scoped to the trusted Project Adapter root.")
         self.plan_validator.validate(plan, project)
         return self.state_store.create(plan)
 
@@ -102,8 +104,10 @@ class RuntimeOrchestrator:
             return GoalResult(task_id, "BLOCKED", ("Explicit automated-workflow opt-in is required.",))
         if not project.execution_enabled:
             return GoalResult(task_id, "BLOCKED", ("Project Adapter execution is disabled.",))
-        if not approval_ref or not self.approval_provider.verify(task_id, approval_ref, project.human_gates):
-            return GoalResult(task_id, "BLOCKED", ("A trusted approval record for all required human gates is missing.",))
+        if self.state_store.project_root != project.project_root.resolve():
+            return GoalResult(task_id, "BLOCKED", ("Runtime state root does not match the trusted Project Adapter root.",))
+        if not approval_ref:
+            return GoalResult(task_id, "BLOCKED", ("A trusted approval record is required.",))
         try:
             plan = self.state_store.read_plan(task_id)
             state, _, _ = self.state_store.read_state(task_id)
@@ -111,6 +115,8 @@ class RuntimeOrchestrator:
             return GoalResult(task_id, "BLOCKED", (f"Task plan/state cannot be verified: {type(exc).__name__}",))
         if state.get("task_status") not in {"PLANNED", "APPROVED"}:
             return GoalResult(task_id, "BLOCKED", ("Task state is not eligible for goal execution.",))
+        if not self.approval_provider.verify(task_id, approval_ref, plan.human_gates):
+            return GoalResult(task_id, "BLOCKED", ("Trusted approval for the task's required human gates is missing.",))
         try:
             self.plan_validator.validate(plan, project)
         except ValueError as exc:

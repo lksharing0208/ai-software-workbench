@@ -29,6 +29,7 @@ class RuntimeOrchestratorTests(unittest.TestCase):
             project_id="finance-investment",
             domain_id="finance",
             adapter_id="finance-automation-test",
+            project_root=self.root,
             planning_enabled=True,
             execution_enabled=False,
             repositories=(self.repository,),

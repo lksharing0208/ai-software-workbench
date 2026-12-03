@@ -31,7 +31,7 @@ class FinanceRuntimeAdapterTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_finance_adapter_is_plan_enabled_but_execution_disabled(self) -> None:
-        context = build_finance_project_context("ai-financial-investment-assistant", [self.repository])
+        context = build_finance_project_context("ai-financial-investment-assistant", self.root, [self.repository])
         self.assertTrue(context.planning_enabled)
         self.assertFalse(context.execution_enabled)
         self.assertEqual("finance", context.domain_id)
@@ -41,30 +41,30 @@ class FinanceRuntimeAdapterTests(unittest.TestCase):
 
     def test_finance_adapter_requires_non_empty_repo_allowlist(self) -> None:
         with self.assertRaises(ValueError):
-            build_finance_project_context("finance", [])
+            build_finance_project_context("finance", self.root, [])
 
     def test_finance_adapter_rejects_non_main_or_invalid_sha(self) -> None:
         with self.assertRaises(ValueError):
             build_finance_project_context(
-                "finance", [RepositoryBaseline("repo", self.repo_path, "feature/x", "a" * 40, ("src",))]
+                "finance", self.root, [RepositoryBaseline("repo", self.repo_path, "feature/x", "a" * 40, ("src",))]
             )
         with self.assertRaises(ValueError):
             build_finance_project_context(
-                "finance", [RepositoryBaseline("repo", self.repo_path, "main", "bad-sha", ("src",))]
+                "finance", self.root, [RepositoryBaseline("repo", self.repo_path, "main", "bad-sha", ("src",))]
             )
 
     def test_finance_adapter_requires_explicit_path_allowlist(self) -> None:
         with self.assertRaises(ValueError):
             build_finance_project_context(
-                "finance", [RepositoryBaseline("repo", self.repo_path, "main", "a" * 40, ())]
+                "finance", self.root, [RepositoryBaseline("repo", self.repo_path, "main", "a" * 40, ())]
             )
         with self.assertRaises(ValueError):
             build_finance_project_context(
-                "finance", [RepositoryBaseline("repo", self.repo_path, "main", "a" * 40, ("../outside",))]
+                "finance", self.root, [RepositoryBaseline("repo", self.repo_path, "main", "a" * 40, ("../outside",))]
             )
 
     def test_finance_adapter_hard_denies_money_and_production_actions(self) -> None:
-        context = build_finance_project_context("finance", [self.repository])
+        context = build_finance_project_context("finance", self.root, [self.repository])
         for action in ("real_trading", "broker_order", "funds_write", "production_ddl", "cicd", "git_push"):
             self.assertIn(action, context.forbidden_actions)
         self.assertIn("strategy_rule_change", FINANCE_HUMAN_GATES)

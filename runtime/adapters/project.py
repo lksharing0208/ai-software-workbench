@@ -28,6 +28,7 @@ class ProjectContext:
     project_id: str
     domain_id: str
     adapter_id: str
+    project_root: Path
     planning_enabled: bool
     execution_enabled: bool
     repositories: Tuple[RepositoryBaseline, ...]
