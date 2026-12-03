@@ -163,6 +163,14 @@ class RuntimeOrchestratorTests(unittest.TestCase):
                 expected_sha256=digest,
             )
 
+    def test_frozen_plan_sha_mismatch_is_detected(self) -> None:
+        self.validator.validate(self.plan, self.project)
+        self.store.create(self.plan)
+        plan_path = self.root / "automation" / "plans" / self.plan.task_id / "plan.json"
+        plan_path.write_text('{"task_id":"tampered"}', encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            self.store.read_plan(self.plan.task_id)
+
     def test_automation_plan_does_not_overwrite_assistant_handoffs(self) -> None:
         assistant_state = self.root / "handoffs" / self.plan.task_id / "state.json"
         assistant_state.parent.mkdir(parents=True)

@@ -92,8 +92,13 @@ class RuntimeStateStore:
         return state, 1, hashlib.sha256(state_raw).hexdigest()
 
     def read_plan(self, task_id: str) -> ExecutionPlan:
-        _, plan_path = self._paths(task_id)
-        value, _ = _read_json(plan_path)
+        state_path, plan_path = self._paths(task_id)
+        value, plan_raw = _read_json(plan_path)
+        state, _ = _read_json(state_path)
+        expected_digest = state.get("plan_sha256")
+        actual_digest = hashlib.sha256(plan_raw).hexdigest()
+        if not expected_digest or expected_digest != actual_digest:
+            raise LeaseError("Frozen plan SHA mismatch; plan tampering or drift detected.")
         return ExecutionPlan.from_dict(value)
 
     def read_state(self, task_id: str) -> tuple[dict[str, Any], int, str]:

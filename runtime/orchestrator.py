@@ -111,6 +111,10 @@ class RuntimeOrchestrator:
             return GoalResult(task_id, "BLOCKED", (f"Task plan/state cannot be verified: {type(exc).__name__}",))
         if state.get("task_status") not in {"PLANNED", "APPROVED"}:
             return GoalResult(task_id, "BLOCKED", ("Task state is not eligible for goal execution.",))
+        try:
+            self.plan_validator.validate(plan, project)
+        except ValueError as exc:
+            return GoalResult(task_id, "BLOCKED", (f"Frozen plan no longer matches the Project Adapter: {exc}",))
         readiness = self.readiness_provider.evaluate(plan)
         reasons = list(readiness.reasons)
         for name, value in (
