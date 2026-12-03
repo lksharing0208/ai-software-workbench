@@ -93,14 +93,21 @@ def collect_repo_snapshot(repo: Path, name: str, role: str) -> tuple[dict[str, A
     if code != 0:
         raise ValueError(f"Not a Git repository: {repo}: {error}")
     _, head, _ = run_git(repo, ["rev-parse", "HEAD"])
-    _, status, _ = run_git(repo, ["status", "--porcelain=v1", "--untracked-files=all"])
-    _, diff_stat, _ = run_git(repo, ["diff", "--stat", "HEAD"])
-    _, tracked_diff, _ = run_git(repo, ["diff", "--binary", "HEAD"])
+    # Handoff state is workflow metadata, not a project source change. Exclude it
+    # from the frozen source snapshot so the builder never fingerprints itself.
+    source_pathspec = [".", ":(exclude)handoffs"]
+    _, status, _ = run_git(
+        repo, ["status", "--porcelain=v1", "--untracked-files=all", "--", *source_pathspec]
+    )
+    _, diff_stat, _ = run_git(repo, ["diff", "--stat", "HEAD", "--", *source_pathspec])
+    _, tracked_diff, _ = run_git(repo, ["diff", "--binary", "HEAD", "--", *source_pathspec])
     _, origin_url, _ = run_git(repo, ["remote", "get-url", "origin"])
     if not origin_url:
         raise ValueError(f"Repository {name} has no origin URL; a real repository URL is required.")
 
-    _, untracked_output, _ = run_git(repo, ["ls-files", "--others", "--exclude-standard"])
+    _, untracked_output, _ = run_git(
+        repo, ["ls-files", "--others", "--exclude-standard", "--", *source_pathspec]
+    )
     untracked = [line for line in untracked_output.splitlines() if line]
     patches = [tracked_diff] if tracked_diff else []
     skipped: list[str] = []

@@ -514,6 +514,7 @@ F01、F02 已有代码实现和本地测试，但独立 Review 尚未签署。F0
 - 基线一致时不重写 state、Diff、evidence 或 next-prompt；
 - 基线不一致时以 BLOCKED 退出，要求新建 task 或走显式审查过的基线刷新流程；
 - 新任务的 Diff/evidence 先准备，再 create-only 初始化 state，避免重跑覆盖既有证据。
+- 采集源码快照时排除 `handoffs/` 工作流元数据，避免构建器把自身生成的 state、Diff、锁文件和证据再次纳入下一轮源码 Diff。
 
 **Finding F01-R2：state 与 ACTIVE_TASK 双文件提交存在部分失败窗口**
 
