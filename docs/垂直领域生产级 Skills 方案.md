@@ -72,3 +72,14 @@ AI 职达七阶段能力与通用 Skills 映射，不复制第二套需求/设�
 
 ## 6. 质量与发布
 领域 Skills 明确 frontmatter、触发/不触发边界、输入、输出、证据和停止条件；长资料放 references，模板放 templates，确定性处理放 scripts。运行 validate_skills.py；领域脚本需要测试样例。分领域打包，不把所有垂直领域无差别塞入每个客户端。
+
+## 7. 垂直领域同时支持交互式助手与自动化研发
+
+垂直领域资产只维护一份事实源，不为自动化流程复制一套行业知识或专业 Skills。
+
+- 现有 `adapter.yaml` 继续描述交互式 AI 研发助手的领域适配。
+- 可选 `automation-adapter.yaml` 描述自动化研发产品入口、独立状态根、执行权限、行业质量门禁和人工门禁。
+- 自动化 Adapter 必须显式引用同一领域的 DOMAIN、Skills、References、Templates 和确定性 Scripts。
+- 自动化 Adapter 默认关闭；Runtime 未实现、未完成 P0/P1 或未通过领域门禁时不得启用。
+- 两种流程各自维护任务状态、ACTIVE_TASK、租约、计划、Review 历史和授权；领域知识与源码事实可以共享。
+- 一个行业的自动化实现不能改变其他行业或现有助手的默认流程。

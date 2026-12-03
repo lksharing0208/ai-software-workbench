@@ -10,7 +10,9 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
+
+from handoff_state import atomic_write_text, initialize_state_if_absent
 
 TASK_RE = re.compile(r"^TASK-[0-9]{8}-[A-Z0-9-]+$")
 SECRET_PATH_RE = re.compile(
@@ -56,7 +58,7 @@ def display_path(path: Path, project_root: Path) -> str:
         return f"external-log:{path.name}"
 
 
-def safe_untracked_patch(repo: Path, relative_path: str) -> tuple[str, str | None]:
+def safe_untracked_patch(repo: Path, relative_path: str) -> tuple[str, Optional[str]]:
     normalized = relative_path.replace("\\", "/")
     if SECRET_PATH_RE.search(normalized):
         return "", "sensitive-path"
@@ -195,6 +197,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    if args.last_identity_verified or args.next_identity_verified:
+        raise SystemExit("identity_verified cannot be set by command-line flags; trusted provider/runtime evidence is required")
     if not TASK_RE.fullmatch(args.task_id):
         raise SystemExit("task_id must match TASK-YYYYMMDD-TOPIC")
     project_root = Path(args.project_root).resolve()
@@ -238,8 +242,10 @@ def main() -> None:
     diff_files: dict[str, str] = {}
     for name, diff_text in repo_diffs.items():
         safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
-        relative_diff_path = f"handoffs/{args.task_id}/diffs/{safe_name}.patch"
-        (diffs_dir / f"{safe_name}.patch").write_text(diff_text, encoding="utf-8")
+        digest = sha256_text(diff_text)
+        patch_name = f"{safe_name}-{digest[:12]}.patch"
+        relative_diff_path = f"handoffs/{args.task_id}/diffs/{patch_name}"
+        atomic_write_text(diffs_dir / patch_name, diff_text)
         diff_files[name] = relative_diff_path
         repos[name]["diff_path"] = relative_diff_path
 
@@ -303,9 +309,12 @@ def main() -> None:
             "client": args.last_client,
             "provider": args.last_provider,
             "model_profile": args.last_model_profile,
-            "runtime_model_id": args.last_model_id,
-            "identity_verified": args.last_identity_verified,
-            "verified_at": now if args.last_identity_verified else None,
+            "requested_model_id": args.last_model_id,
+            "runtime_model_id": None,
+            "identity_verified": False,
+            "identity_status": "UNKNOWN",
+            "identity_source": None,
+            "identity_evidence_sha256": None,
             "thinking": args.last_thinking,
             "summary": args.summary,
         },
@@ -313,9 +322,12 @@ def main() -> None:
             "client": args.next_client,
             "provider": args.next_provider,
             "model_profile": args.next_model_profile,
-            "runtime_model_id": args.next_model_id,
-            "identity_verified": args.next_identity_verified,
-            "verified_at": now if args.next_identity_verified else None,
+            "requested_model_id": args.next_model_id,
+            "runtime_model_id": None,
+            "identity_verified": False,
+            "identity_status": "UNKNOWN",
+            "identity_source": None,
+            "identity_evidence_sha256": None,
             "thinking": args.next_thinking,
             "goal": args.next_goal,
         },
@@ -360,10 +372,7 @@ def main() -> None:
         "updated_at": now,
     }
 
-    (task_dir / "state.json").write_text(
-        json.dumps(state, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    created = initialize_state_if_absent(project_root, args.task_id, state)
 
     repo_lines = [
         "| 仓库 | 角色 | URL | 分支 | 基线 SHA | 观察 HEAD | 工作区 | Diff 文件 | Diff SHA-256 |",
@@ -416,12 +425,12 @@ def main() -> None:
 
 注意：Diff 按仓库分别写入 diffs/<repo>.patch，不能跨仓库直接合并应用。未执行的测试、构建、联调和验收不构成通过证据。生成后仍须人工检查 Diff 是否包含密钥、隐私数据或不属于任务范围的文件。
 """
-    (task_dir / "evidence-bundle.md").write_text(evidence, encoding="utf-8")
+    atomic_write_text(task_dir / "evidence-bundle.md", evidence)
 
     prompt = f"""# 下一棒接力卡：{args.task_id}
 
 目标客户端：{args.next_client}
-模型 Profile：{args.next_model_profile}；实际模型 ID：{args.next_model_id or 'UNKNOWN'}
+模型 Profile：{args.next_model_profile}；请求模型 ID：{args.next_model_id or 'UNKNOWN'}；实际运行模型 ID：UNKNOWN
 思考档位：{args.next_thinking}；模式/风险：{args.mode} / {args.risk_level}
 唯一目标：{args.next_goal}
 
@@ -429,28 +438,20 @@ def main() -> None:
 
 接手前核对 task_id、仓库 URL、分支、完整 SHA、当前 HEAD、工作区状态、模型身份、工具权限和 writer_lease。除 handoffs/** 元数据外出现任何基线变化，先暂停并重新评估。
 
+模型 Profile、请求模型 ID 和模型列表均不能证明本次实际运行身份。没有可信 CLI/Provider 证据时保持 UNKNOWN；需要独立评审时不得签署独立 PASS。
+
 只完成 next_hop.goal，不扩大文件范围，不改变冻结裁定，不执行未授权的数据库、生产、资金、交易、部署或 CI/CD 操作。Reviewer 对被审产物只读；证据不足时标记 blocked / not_run。
 
 完成后更新 artifacts/ 或 reviews/、state.json、evidence-bundle.md 和 next-prompt.md；记录真实 Diff、命令、退出码、未验证项，并释放 writer_lease。
 """
-    (task_dir / "next-prompt.md").write_text(prompt, encoding="utf-8")
+    atomic_write_text(task_dir / "next-prompt.md", prompt)
 
-    active = (
-        {"active_task_id": None, "state_path": None, "updated_at": now}
-        if args.task_status in {"COMPLETED", "CANCELLED"}
-        else {
-            "active_task_id": args.task_id,
-            "state_path": f"handoffs/{args.task_id}/state.json",
-            "updated_at": now,
-        }
-    )
-    (handoffs_dir / "ACTIVE_TASK.json").write_text(
-        json.dumps(active, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-
-    print(f"[OK] Handoff written: {task_dir}")
-    print(f"[OK] Active pointer updated: {handoffs_dir / 'ACTIVE_TASK.json'}")
+    print(f"[OK] Handoff artifacts written: {task_dir}")
+    if created:
+        print("[OK] Initial state created atomically; ACTIVE_TASK was set only if previously empty.")
+    else:
+        print("[SAFE] Existing state.json and ACTIVE_TASK.json preserved; this run refreshed evidence only.")
+    print("[NOTE] State changes require scripts/update_handoff_state.py with revision + SHA compare-and-swap.")
     print("[NOTE] No tests, builds, services, database operations, CI/CD, or deployments are executed by this script.")
 
 

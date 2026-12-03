@@ -463,3 +463,28 @@ docs/Codex-AGY 双终端全流程自动化研发演进方案.md
 Reviewer 标签：本次 ChatGPT 会话可用模型标识为 GPT-6.2。该标识不是 Provider 审计日志，不构成运行时模型身份的独立取证证据。若后续流程要求可审计的异构身份签署，必须由运行环境采集本轮 Reviewer 的可信 runtime identity evidence。
 
 **下一步**：由未参与本方案修订的 Antigravity Neon High 对修订方案进行独立设计复审；复审只读，逐项核验 F01–F14 的设计关闭情况。若模型身份不能证明独立，必须保持 BLOCKED，不得签署独立 PASS。
+
+## 十、P0 整改追踪（2026-12-03）
+
+本节记录整改实现状态，不替代未参与实现的独立 Reviewer 复核。
+
+| Finding | 本轮处理 | 证据与限制 | 状态 |
+|---|---|---|---|
+| F01 — state / ACTIVE_TASK 覆盖 | 新增 `scripts/handoff_state.py`；create-only 初始化、跨进程锁、原子替换、revision/SHA CAS、显式 ACTIVE_TASK CAS；`build_handoff.py` 重复执行只刷新证据 | 新增状态保留、并发创建、旧 revision、旧 SHA、活动任务切换和原子替换故障测试；本地测试通过 | IMPLEMENTED / 独立 Review 待完成 |
+| F02 — 模型身份可伪造 | 拒绝 `--last-identity-verified` / `--next-identity-verified`；请求模型记录为 `requested_model_id`；实际模型 ID 和身份状态保持 UNKNOWN；普通 Patch 禁止写身份字段 | 新增命令行布尔参数拒绝和身份字段 Patch 拒绝测试；当前没有可信 Provider 身份适配器，不能签署 VERIFIED | IMPLEMENTED / 独立 Review 待完成 |
+| F03 — AGY 无人值守权限与沙箱 | 当前仓库未发现 Runtime、CLI Adapter、OS Adapter 或真实 Sandbox Probe | 没有执行真实 AGY CLI/Windows 沙箱测试；自动化无人值守执行继续禁止 | BLOCKED / 待 P1 实施 |
+
+### 10.1 双轨流程保护
+
+本轮将现有交互式 AI 研发助手与新增自动化研发流程定义为两个独立流程：
+
+- 现有助手默认入口 `skills/ai-rd-workflow` 不变，继续人工控制和网页端/客户端接力。
+- 自动化流程必须由独立 Runtime 入口显式启动。
+- 助手状态根保持 `handoffs/`；自动化状态根为 `automation/handoffs/`。
+- 共用状态工具必须显式传入状态根；默认路径保持兼容。
+- 不共享 ACTIVE_TASK、Writer Lease、计划、授权历史和 Review 历史。
+- 共享修复必须兼容两条流程；自动化专属问题不得修改助手默认行为。
+
+### 10.2 当前 P0 总结
+
+F01、F02 已有代码实现和本地测试，但独立 Review 尚未签署。F03 由于 Runtime 不存在，尚未完成代码层关闭。因此 **P0 总体状态仍为 BLOCKED，不允许开放无人值守 Runtime**。本次本地测试不是跨平台实测，也不代表 AGY 沙箱或 Provider 身份已核验。
