@@ -223,9 +223,10 @@ class RuntimeOrchestratorTests(unittest.TestCase):
             self.plan.task_id, executable_project,
             explicit_user_opt_in=True, approval_ref="verified-host-approval",
         )
-        self.assertEqual("EXECUTED", result.status)
+        self.assertEqual("WAITING_REVIEW", result.status)
         state, _, _ = self.store.read_state(self.plan.task_id)
-        self.assertEqual("EXECUTING", state["task_status"])
+        self.assertEqual("WAITING_REVIEW", state["task_status"])
+        self.assertEqual("PENDING", state["review_status"])
         self.assertEqual("verified-host-approval", state["approval_ref"])
 
     def test_goal_fails_closed_without_trusted_readiness_and_approval(self) -> None:

@@ -169,4 +169,30 @@ class RuntimeOrchestrator:
             except Exception:
                 pass
             return GoalResult(task_id, "FAILED", (f"GoalExecutor failed: {type(exc).__name__}",))
-        return GoalResult(task_id, "EXECUTED", execution_result=result)
+        # Successful execution is not task completion: an independent Review and
+        # delivery gate must still run before the task can become COMPLETED.
+        try:
+            completed_state, completed_revision, completed_digest = self.state_store.read_state(task_id)
+            if completed_state.get("task_status") != "EXECUTING":
+                return GoalResult(
+                    task_id, "BLOCKED",
+                    ("Executor returned, but task state changed unexpectedly; manual reconciliation is required.",),
+                    execution_result=result,
+                )
+            self.state_store.update_state(
+                task_id,
+                {
+                    "task_status": "WAITING_REVIEW",
+                    "review_status": "PENDING",
+                    "updated_by": "runtime-orchestrator",
+                },
+                expected_revision=completed_revision,
+                expected_sha256=completed_digest,
+            )
+        except Exception as exc:
+            return GoalResult(
+                task_id, "BLOCKED",
+                (f"Execution returned but WAITING_REVIEW state could not be persisted: {type(exc).__name__}",),
+                execution_result=result,
+            )
+        return GoalResult(task_id, "WAITING_REVIEW", execution_result=result)
