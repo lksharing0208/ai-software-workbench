@@ -1,0 +1,54 @@
+# 垂直领域自动化研发 Adapter 模板
+
+# 该文件与既有 adapter.yaml 并列，只有显式选择自动化研发流程时才加载。
+domain_id: ""
+domain_name: ""
+product_id: ""
+status: planned
+enabled: false
+
+inherits:
+  assistant_adapter: adapter.yaml
+  domain_rules: DOMAIN.md
+  skills_root: skills/
+  references_root: references/
+  templates_root: templates/
+  scripts_root: scripts/
+
+workflow:
+  kind: automated
+  runtime_entrypoint: workbench_runtime
+  state_root: automation/handoffs
+  plan_root: automation/plans
+  artifacts_root: automation/artifacts
+  independent_from_assistant_state: true
+  explicit_user_opt_in_required: true
+
+project_scope:
+  repositories_from_project_adapter: true
+  require_current_main_sha: true
+  allow_new_branches: false
+  branch: main
+  require_file_allowlist: true
+
+execution:
+  workflow_mode_from_existing_model_routing: true
+  execution_topology_from_user_or_project_policy: true
+  terminal_layout_from_user_or_project_policy: true
+  require_trusted_model_identity: true
+  require_sandbox_capability_probe: true
+  fail_closed_on_unknown_capability: true
+
+quality_gates:
+  domain_specific_gates: []
+  deterministic_checks_from_project_adapter: true
+  independent_review_required: true
+  reviewer_must_exclude_all_artifact_authors: true
+
+human_gates: []
+forbidden_actions:
+  - unauthorized_git_push_or_merge
+  - cicd_or_deployment
+  - production_ddl_or_data_write_without_approval
+  - account_or_funds_write_without_approval
+  - real_world_transaction_or_order_execution

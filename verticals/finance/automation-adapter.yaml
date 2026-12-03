@@ -1,0 +1,89 @@
+domain_id: finance
+domain_name: 金融
+product_id: ai-finance-investment-automation-rd
+status: planning_only
+enabled: true
+planning_enabled: true
+execution_enabled: false
+
+inherits:
+  assistant_adapter: adapter.yaml
+  domain_rules: DOMAIN.md
+  skills_root: skills/
+  references_root: references/
+  templates_root: templates/
+  scripts_root: scripts/
+
+workflow:
+  kind: automated
+  mode: plan_only
+  runtime_entrypoint: runtime.orchestrator.RuntimeOrchestrator
+  user_facing_cli_entrypoint: pending
+  state_root: automation/handoffs
+  plan_root: automation/plans
+  artifacts_root: automation/artifacts
+  independent_from_assistant_state: true
+  explicit_user_opt_in_required: true
+  planning_enabled: true
+  execution_enabled: false
+
+project_scope:
+  project_adapter_required: true
+  repository_allowlist_source: target_project_adapter
+  repositories_from_project_adapter: true
+  require_current_main_sha: true
+  allow_new_branches: false
+  branch: main
+  require_file_allowlist: true
+  reject_empty_repository_allowlist: true
+
+execution:
+  enabled: false
+  workflow_mode_from_existing_model_routing: true
+  execution_topology_from_user_or_project_policy: true
+  terminal_layout_from_user_or_project_policy: true
+  require_trusted_model_identity: true
+  require_sandbox_capability_probe: true
+  require_human_approval_provider: true
+  require_goal_executor: true
+  fail_closed_on_unknown_capability: true
+  sandbox_provider: not_registered
+  model_identity_provider: not_registered
+  approval_provider: not_registered
+  goal_executor: not_registered
+
+quality_gates:
+  domain_specific_gates:
+    - market_data_lineage_and_as_of
+    - point_in_time_correctness
+    - fail_closed_on_missing_stale_conflicting_data
+    - no_frontend_direct_mcp_access
+    - backend_authoritative_for_account_and_risk
+    - no_mcp_account_ledger_or_order_execution
+    - money_precision_idempotency_transaction_and_reconciliation
+    - frozen_strategy_rules_and_evidence
+    - independent_finance_strategy_review
+    - independent_account_ledger_review
+    - mcp_scope_and_read_write_boundary_review
+  deterministic_checks_from_project_adapter: true
+  independent_review_required: true
+  reviewer_must_exclude_all_artifact_authors: true
+
+human_gates:
+  - strategy_rule_or_threshold_changes
+  - indicator_parameter_changes
+  - account_or_funds_boundary_changes
+  - risk_release_logic_changes
+  - historical_data_rewrite
+  - production_ddl_or_data_write
+  - real_trading_or_broker_order
+  - deployment_or_release
+
+forbidden_actions:
+  - automatic_real_trading
+  - unauthorized_account_or_funds_write
+  - unauthorized_production_write
+  - cicd_or_deployment
+  - unauthorized_git_push_or_merge
+  - network_access_without_explicit_approval
+  - sandbox_bypass

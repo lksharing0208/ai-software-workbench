@@ -240,3 +240,17 @@ Finance 需求阶段建议交付：Trading Domain Pack、PRD、Feature 清单、
 - 平台整理作为独立 STRUCTURE 参数，不参与五组评分，也不是当前候选准入门槛；未检测到或 UNKNOWN 不改变候选准入。
 - 不新增业务表，不做物理隔离；优先复用现有策略日快照和 evidence JSONB。
 - 交易阶段参数未确认前 fail-closed；候选入池不等于交易计划或账户授权。
+
+## 12. AI 金融投资自动化研发助手的独立演进方向
+
+当前本文和既有 `verticals/finance/adapter.yaml` 继续服务现有交互式 AI 金融投资研发助手。该助手的自然语言协作、金融专业角色、人工裁定、网页端/客户端接力和既有任务状态不迁移、不替换。
+
+下一阶段新增独立产品流程：**AI 金融投资自动化研发助手**。它复用 Finance 的 DOMAIN、12 个专业 Skills、References、Templates 和确定性 Scripts，但使用独立 Runtime、计划、执行状态、Review 历史和活动任务指针。
+
+自动化 Finance 适配文件为 `verticals/finance/automation-adapter.yaml`，初始 `enabled: false`。启用前必须完成通用 Runtime P0/P1、Finance Adapter 评审、真实项目仓库基线冻结和金融专项质量门禁验证。
+
+目标闭环：真实工程勘探 → 金融需求/策略设计 → 独立设计 Review → MCP / Backend / Front 多仓实施 → 数据/策略/账本/MCP 专项验证 → 独立代码 Review → 业务验收 → 授权交付。
+
+金融自动化研发助手只自动化金融软件研发，不获得真实下单、账户资金写入、生产 DDL、生产发布或 CI/CD 权限。策略规则、风险阈值、账户边界、历史数据重写和生产操作继续由真实业务负责人授权。
+
+详细目标、阶段和退出门禁见 [AI 金融投资自动化研发助手演进方案](AI%20金融投资自动化研发助手演进方案.md)。

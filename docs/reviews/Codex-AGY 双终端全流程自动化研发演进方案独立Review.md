@@ -463,3 +463,127 @@ docs/Codex-AGY 双终端全流程自动化研发演进方案.md
 Reviewer 标签：本次 ChatGPT 会话可用模型标识为 GPT-6.2。该标识不是 Provider 审计日志，不构成运行时模型身份的独立取证证据。若后续流程要求可审计的异构身份签署，必须由运行环境采集本轮 Reviewer 的可信 runtime identity evidence。
 
 **下一步**：由未参与本方案修订的 Antigravity Neon High 对修订方案进行独立设计复审；复审只读，逐项核验 F01–F14 的设计关闭情况。若模型身份不能证明独立，必须保持 BLOCKED，不得签署独立 PASS。
+
+## 十、P0 整改追踪（2026-12-03）
+
+本节记录整改实现状态，不替代未参与实现的独立 Reviewer 复核。
+
+| Finding | 本轮处理 | 证据与限制 | 状态 |
+|---|---|---|---|
+| F01 — state / ACTIVE_TASK 覆盖 | 新增 `scripts/handoff_state.py`；create-only 初始化、跨进程锁、原子替换、revision/SHA CAS、显式 ACTIVE_TASK CAS；`build_handoff.py` 重复执行只刷新证据 | 新增状态保留、并发创建、旧 revision、旧 SHA、活动任务切换、终态指针 CAS、原子替换故障、路径穿越和冻结 SHA 测试；本地 23 项测试通过 | IMPLEMENTED / 独立 Review 待完成 |
+| F02 — 模型身份可伪造 | 拒绝 `--last-identity-verified` / `--next-identity-verified`；请求模型记录为 `requested_model_id`；实际模型 ID 和身份状态保持 UNKNOWN；普通 Patch 禁止写身份字段 | 新增命令行布尔参数拒绝和身份字段 Patch 拒绝测试；当前没有可信 Provider 身份适配器，不能签署 VERIFIED | IMPLEMENTED / 独立 Review 待完成 |
+| F03 — AGY 无人值守权限与沙箱 | 当前仓库未发现 Runtime、CLI Adapter、OS Adapter 或真实 Sandbox Probe | 没有执行真实 AGY CLI/Windows 沙箱测试；自动化无人值守执行继续禁止 | BLOCKED / 待 P1 实施 |
+
+### 10.1 双轨流程保护
+
+本轮将现有交互式 AI 研发助手与新增自动化研发流程定义为两个独立流程：
+
+- 现有助手默认入口 `skills/ai-rd-workflow` 不变，继续人工控制和网页端/客户端接力。
+- 自动化流程必须由独立 Runtime 入口显式启动。
+- 助手状态根保持 `handoffs/`；自动化状态根为 `automation/handoffs/`。
+- 共用状态工具必须显式传入状态根；默认路径保持兼容。
+- 不共享 ACTIVE_TASK、Writer Lease、计划、授权历史和 Review 历史。
+- 共享修复必须兼容两条流程；自动化专属问题不得修改助手默认行为。
+
+### 10.2 当前 P0 总结
+
+F01、F02 已有代码实现和本地测试，但独立 Review 尚未签署。F03 由于 Runtime 不存在，尚未完成代码层关闭。因此 **P0 总体状态仍为 BLOCKED，不允许开放无人值守 Runtime**。本次本地测试不是跨平台实测，也不代表 AGY 沙箱或 Provider 身份已核验。
+
+
+## 十一、通用 P0 复审与二次整改记录（2026-12-03）
+
+> 复审基线：`ai-software-workbench/main`，复审输入为本轮开始时最新 HEAD。以下为源码复核与整改记录；未取得 Provider 可信运行身份取证，因此不将本节作为异构独立 Reviewer 的正式签署。
+
+### 11.1 复审结论
+
+| Finding | 复审结果 | 处置 |
+|---|---|---|
+| F01 — state / ACTIVE_TASK 覆盖 | 原 create-only、CAS、锁机制保留；发现同一 task 重跑会用当前仓库快照覆盖旧 evidence，且 state 与 ACTIVE_TASK 两文件写入缺少失败回滚 | 本轮新增冻结快照比对、同任务证据只读保护、每任务构建锁、状态/指针写入失败回滚及 handoff_root 项目根约束 |
+| F02 — 模型身份伪造 | 请求模型与实际模型分离；布尔参数和普通 Patch 不能将身份标记为 VERIFIED | 继续保持实际模型身份 UNKNOWN；无可信 Provider Adapter，不允许独立 Review 身份通过 |
+| F03 — AGY 无人值守与沙箱 | 仓库仍无 Runtime、CLI Adapter、OS Adapter 和 Sandbox Probe | BLOCKED，转入下一阶段安全底座实施 |
+
+### 11.2 F01 新发现与修复
+
+**Finding F01-R1：冻结基线与证据包可能漂移**
+
+原实现重复执行 `build_handoff.py` 时虽然不重建 state，但仍重新采集当前 HEAD/Diff 并覆盖固定的 `evidence-bundle.md` 和 `next-prompt.md`。因此 state 中冻结的仓库 SHA/Diff SHA 与证据包可能不一致。
+
+整改：
+- 同一 task 的构建由独立文件锁串行化；
+- 已有 state 时比较仓库集合、URL、branch、base SHA、observed HEAD、dirty 状态、Diff SHA 和 changed paths；
+- 基线一致时不重写 state、Diff、evidence 或 next-prompt；
+- 基线不一致时以 BLOCKED 退出，要求新建 task 或走显式审查过的基线刷新流程；
+- 新任务的 Diff/evidence 先准备，再 create-only 初始化 state，避免重跑覆盖既有证据。
+- 采集源码快照时排除 `handoffs/` 工作流元数据，避免构建器把自身生成的 state、Diff、锁文件和证据再次纳入下一轮源码 Diff。
+
+**Finding F01-R2：state 与 ACTIVE_TASK 双文件提交存在部分失败窗口**
+
+原实现先替换 state，再替换 ACTIVE_TASK。如果第二步失败，可能出现 state 已终结而 ACTIVE_TASK 仍指向旧任务的情况。
+
+整改：
+- 初始化时 ACTIVE_TASK 写入失败，删除本次新建 state；
+- Patch 同时切换 ACTIVE_TASK 时，指针写入失败则将 state 原子回滚到原始字节；
+- 回滚本身失败时抛出明确的人工恢复错误，不吞掉异常；
+- `handoff_root` 经 resolve 后必须位于 project_root 内，阻止路径穿越、外部目录和符号链接越界。
+
+### 11.3 F02 复审边界
+
+- `requested_model_id` 仅表示请求值，不作为真实模型身份。
+- `runtime_model_id` 保持 UNKNOWN/null，`identity_verified` 保持 false。
+- CLI 布尔参数不能写入身份通过状态；普通 Patch 不能改写 last_hop / next_hop 身份取证字段。
+- 尚无可信 Provider/CLI 身份适配器，因此 F02 的“防伪造”代码边界已实现，但可信身份核验能力尚未实现。
+
+### 11.4 验证与签署状态
+
+本轮新增 3 项状态安全测试和 1 项集成测试扩展，覆盖 handoff_root 越界、ACTIVE_TASK 写入失败回滚、Patch 双文件回滚、同任务证据保持和基线漂移阻断。**新增测试尚未在本执行环境运行**；上一轮记录的 23 项测试结果不自动适用于本次修改。
+
+复审模型会话标签为 GPT-6.2；没有可信 Provider runtime identity evidence，不能证明与先前实现者的模型身份独立。因此：
+- 技术复审结论：F01 代码整改已补强，等待本地测试复跑；
+- F02：防伪造路径已实现，真实 Provider 身份仍 UNKNOWN；
+- F03：BLOCKED；
+- **P0 总体：BLOCKED，不签署正式独立 PASS。**
+
+
+## 十二、自动化执行安全底座实现复核（2026-12-03）
+
+本轮新增安全代码已建立，但本节不构成生产就绪或 P0 F03 关闭签署。
+
+| Finding / 风险 | 当前整改 | 剩余门禁 |
+|---|---|---|
+| F03 — Sandbox / unattended execution | 新增 Sandbox Capability fail-closed、OS ProcessSupervisor、Codex/AGY Adapter | 无可信 Sandbox Provider；真实 CLI、账户和 OS 沙箱探测未完成，仍 BLOCKED |
+| F06 — Writer Lease fencing | 新增自动化独立 LeaseManager、单调 fencing token、heartbeat、scope 和本机过期进程核验 | 未集成每次文件写入和失租进程终止；跨主机租约不自动回收 |
+| F07 — 操作权限不足 | 新增 Operation allowlist、hard deny、风险级别、项目根路径约束 | 尚未接入 Runtime 调度与每个工具调用 |
+| F09 — 内容级敏感信息 | 新增 token/private key/credential URL scanner，并接入 handoff Diff、remote URL、敏感路径和测试日志 | 新增测试未运行；模型输出和 Runtime 日志保存链路尚未接入 |
+
+### 12.1 Codex Adapter
+
+- Reviewer/Planner 使用 `--sandbox read-only`；
+- Implementer/Tester 使用 `--sandbox workspace-write`；
+- 使用 `--ask-for-approval never`，使沙箱外请求失败而不是无人值守放行；
+- 显式覆盖 `sandbox_workspace_write.network_access=false`；
+- 使用 `--ephemeral`，禁止 `--yolo`、`danger-full-access` 和绕过审批参数；
+- CLI help 探测不等于真实 sandbox canary，仍需 Provider 证明。
+
+### 12.2 Antigravity Adapter
+
+- AGY `--mode=auto` 只有在账户、CLI 版本、平台和沙箱全部核验后才能运行；
+- headless auto-mode 在沙箱不可用时可能回退到默认模式；
+- fine-grained permission deny 必须包含 `unsandboxed(*)`、网络/MCP 和 Git push/merge、CI/CD、发布、生产工具禁止规则；
+- `--effort xhigh` 对应 Extra High；
+- 当前 Windows Adapter 明确拒绝无人值守运行，等待 Windows permission/sandbox provider。
+
+### 12.3 当前结论
+
+新增代码的测试尚未在本轮执行；不引用上一轮测试结果作为本轮证据。没有可信 Sandbox Provider，因此 ProcessSupervisor 不会启动真实 Agent 执行。F03 仍 BLOCKED；F06/F07/F09 为实现部分原语、等待 Runtime 集成和测试的状态。
+
+
+## 十三、通用 Runtime / Finance Adapter 实施复核状态
+
+本轮新增 Runtime 计划编排内核和 Finance plan-only Adapter：
+
+- `PlanValidator`：校验 main 分支、冻结 SHA、项目根路径 allowlist、禁止操作、风险门禁、独立 Reviewer 和 DAG 无环。
+- `RuntimeStateStore`：自动化独立状态根、create-only、CAS revision/SHA、plan SHA 防篡改。
+- `RuntimeOrchestrator`：显式 opt-in 创建计划；goal 需要可信审批、sandbox/CLI/model/account readiness 和 executor。
+- `FinanceProjectContext`：仓库与路径范围从真实 Project Adapter 注入，金融执行默认关闭。
+
+**未签署项：** 新增 Runtime/Finance 测试未执行；Project Adapter YAML 可信加载器、用户 CLI、Sandbox Provider、ApprovalProvider、GoalExecutor 和跨平台验证尚未完成。F03 仍 BLOCKED，不能开放 Agent 自动执行。

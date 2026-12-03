@@ -19,21 +19,57 @@
     "updated_at"
   ],
   "properties": {
-    "schema_version": { "type": "string", "const": "1.1.0" },
-    "task_id": { "type": "string", "pattern": "^TASK-[0-9]{8}-[A-Z0-9-]+$" },
-    "title": { "type": "string", "minLength": 1 },
+    "schema_version": {
+      "type": "string",
+      "const": "1.1.0"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^TASK-[0-9]{8}-[A-Z0-9-]+$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
     "project": {
       "type": "object",
-      "required": ["id", "name"],
+      "required": [
+        "id",
+        "name"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" }
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
       },
       "additionalProperties": true
     },
-    "vertical_domain": { "type": ["string", "null"] },
-    "mode": { "type": "string", "enum": ["HYBRID", "GPT_FULL", "GEMINI_FULL"] },
-    "risk_level": { "type": "string", "enum": ["L1", "L2", "L3", "L4"] },
+    "vertical_domain": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "HYBRID",
+        "GPT_FULL",
+        "GEMINI_FULL"
+      ]
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": [
+        "L1",
+        "L2",
+        "L3",
+        "L4"
+      ]
+    },
     "stage": {
       "type": "string",
       "enum": [
@@ -52,30 +88,86 @@
     },
     "task_status": {
       "type": "string",
-      "enum": ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_APPROVAL", "PAUSED", "FAILED", "COMPLETED", "CANCELLED"]
+      "enum": [
+        "PENDING",
+        "RUNNING",
+        "WAITING_INPUT",
+        "WAITING_APPROVAL",
+        "PAUSED",
+        "FAILED",
+        "COMPLETED",
+        "CANCELLED"
+      ]
     },
     "gate_status": {
       "type": "string",
-      "enum": ["waiting_input", "waiting_review", "waiting_approval", "waiting_merge", "approved", "rejected", "blocked"]
+      "enum": [
+        "waiting_input",
+        "waiting_review",
+        "waiting_approval",
+        "waiting_merge",
+        "approved",
+        "rejected",
+        "blocked"
+      ]
     },
-    "working_branch": { "type": "string" },
+    "working_branch": {
+      "type": "string"
+    },
     "repos": {
       "type": "object",
       "minProperties": 1,
       "additionalProperties": {
         "type": "object",
-        "required": ["url", "branch", "sha"],
+        "required": [
+          "url",
+          "branch",
+          "sha"
+        ],
         "properties": {
-          "url": { "type": "string", "format": "uri" },
-          "role": { "type": "string" },
-          "branch": { "type": "string", "minLength": 1 },
-          "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-          "observed_head_sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
-          "dirty": { "type": "boolean" },
-          "source_scope": { "type": "array", "items": { "type": "string" } },
-          "status_short": { "type": "string" },
-          "diff_stat": { "type": "string" },
-          "diff_sha256": { "type": ["string", "null"] }
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "role": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "observed_head_sha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "source_scope": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status_short": {
+            "type": "string"
+          },
+          "diff_stat": {
+            "type": "string"
+          },
+          "diff_sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         },
         "additionalProperties": true
       }
@@ -83,73 +175,239 @@
     "artifacts": {
       "type": "object",
       "properties": {
-        "plan_doc_path": { "type": ["string", "null"] },
-        "task_doc_path": { "type": ["string", "null"] },
-        "frozen_decisions_path": { "type": ["string", "null"] },
-        "evidence_bundle_path": { "type": ["string", "null"] },
-        "diff_path": { "type": ["string", "null"] },
-        "test_report_path": { "type": ["string", "null"] },
-        "review_path": { "type": ["string", "null"] },
-        "next_prompt_path": { "type": ["string", "null"] }
+        "plan_doc_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task_doc_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "frozen_decisions_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidence_bundle_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "diff_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "test_report_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "review_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next_prompt_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       },
       "additionalProperties": true
     },
-    "frozen_decisions": { "type": "array", "items": { "type": "string" } },
-    "last_hop": { "$ref": "#/$defs/hop" },
+    "frozen_decisions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "last_hop": {
+      "$ref": "#/$defs/hop"
+    },
     "next_hop": {
       "allOf": [
-        { "$ref": "#/$defs/hop" },
-        { "required": ["goal"] }
+        {
+          "$ref": "#/$defs/hop"
+        },
+        {
+          "required": [
+            "goal"
+          ]
+        }
       ]
     },
     "writer_lease": {
       "type": "object",
       "properties": {
-        "status": { "type": "string", "enum": ["free", "held", "expired"] },
-        "client": { "type": ["string", "null"] },
-        "model_profile": { "type": ["string", "null"] },
-        "runtime_model_id": { "type": ["string", "null"] },
-        "scope": { "type": "array", "items": { "type": "string" } },
-        "acquired_at": { "type": ["string", "null"], "format": "date-time" },
-        "expires_at": { "type": ["string", "null"], "format": "date-time" }
+        "status": {
+          "type": "string",
+          "enum": [
+            "free",
+            "held",
+            "expired"
+          ]
+        },
+        "client": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtime_model_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "acquired_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
       },
       "additionalProperties": true
     },
     "review_policy": {
       "type": "object",
       "properties": {
-        "required_independent_review": { "type": "boolean" },
-        "reviewer_read_only": { "type": "boolean" },
-        "author_models": { "type": "array", "items": { "type": "string" } },
-        "excluded_reviewers": { "type": "array", "items": { "type": "string" } }
+        "required_independent_review": {
+          "type": "boolean"
+        },
+        "reviewer_read_only": {
+          "type": "boolean"
+        },
+        "author_models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excluded_reviewers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       },
       "additionalProperties": true
     },
     "authorization": {
       "type": "object",
       "properties": {
-        "authorized_actions": { "type": "array", "items": { "type": "string" } },
-        "denied_actions": { "type": "array", "items": { "type": "string" } },
-        "authorized_by": { "type": ["string", "null"] },
-        "authorized_at": { "type": ["string", "null"], "format": "date-time" }
+        "authorized_actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "denied_actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "authorized_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "authorized_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
       },
       "additionalProperties": true
     },
     "validation": {
       "type": "object",
       "properties": {
-        "status": { "type": "string", "enum": ["not_run", "pass", "fail", "partial"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "pass",
+            "fail",
+            "partial"
+          ]
+        },
         "checks": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
-              "command": { "type": "string" },
-              "status": { "type": "string", "enum": ["not_run", "pass", "fail", "partial"] },
-              "exit_code": { "type": ["integer", "null"] },
-              "environment": { "type": ["string", "null"] },
-              "executed_at": { "type": ["string", "null"], "format": "date-time" },
-              "evidence_path": { "type": ["string", "null"] }
+              "command": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "not_run",
+                  "pass",
+                  "fail",
+                  "partial"
+                ]
+              },
+              "exit_code": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "environment": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "executed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "evidence_path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
             },
             "additionalProperties": true
           }
@@ -160,40 +418,148 @@
     "retry_control": {
       "type": "object",
       "properties": {
-        "retry_count": { "type": "integer", "minimum": 0 },
-        "max_retries": { "type": "integer", "minimum": 1 },
-        "last_error_signature": { "type": ["string", "null"] },
-        "model_escalation_level": { "type": "integer", "minimum": 0 }
+        "retry_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_retries": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "last_error_signature": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_escalation_level": {
+          "type": "integer",
+          "minimum": 0
+        }
       },
       "additionalProperties": true
     },
     "handoff": {
       "type": "object",
       "properties": {
-        "protocol_version": { "type": "string" },
-        "state_revision": { "type": "integer", "minimum": 1 },
-        "baseline_policy": { "type": "string", "enum": ["ignore_handoff_metadata_only", "strict_head_match"] },
-        "previous_state_sha": { "type": ["string", "null"] },
-        "captured_at": { "type": "string", "format": "date-time" }
+        "protocol_version": {
+          "type": "string"
+        },
+        "state_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baseline_policy": {
+          "type": "string",
+          "enum": [
+            "ignore_handoff_metadata_only",
+            "strict_head_match"
+          ]
+        },
+        "previous_state_sha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "captured_at": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "additionalProperties": true
     },
-    "updated_at": { "type": "string", "format": "date-time" }
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
   },
   "$defs": {
     "hop": {
       "type": "object",
-      "required": ["client", "model_profile", "thinking"],
+      "required": [
+        "client",
+        "model_profile",
+        "thinking"
+      ],
       "properties": {
-        "client": { "type": "string" },
-        "provider": { "type": ["string", "null"] },
-        "model_profile": { "type": "string" },
-        "runtime_model_id": { "type": ["string", "null"] },
-        "identity_verified": { "type": "boolean" },
-        "verified_at": { "type": ["string", "null"], "format": "date-time" },
-        "thinking": { "type": "string" },
-        "goal": { "type": "string" },
-        "summary": { "type": "string" }
+        "client": {
+          "type": "string"
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_profile": {
+          "type": "string"
+        },
+        "runtime_model_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identity_verified": {
+          "type": "boolean"
+        },
+        "verified_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "thinking": {
+          "type": "string"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "requested_model_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Requested model selection; not proof of the resolved runtime model."
+        },
+        "identity_status": {
+          "type": "string",
+          "enum": [
+            "UNKNOWN",
+            "VERIFIED",
+            "UNVERIFIABLE"
+          ]
+        },
+        "identity_source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identity_evidence_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       },
       "additionalProperties": true
     }

@@ -59,3 +59,13 @@ description: 统一协调真实软件项目的需求、产品/UI、设计、实�
 测试、服务联调、数据库操作、行情同步、策略写入、账户/资金操作、Git push/merge、CI/CD、发布和部署均受项目授权控制。未实际执行的动作明确标记 not_run/not_verified。
 
 输出 task_id、项目/模块、workflow_mode、current_stage、task_status、stage_status、requires_human、证据、产物、Review 处置、已执行/未执行验证、风险和唯一 next_action。
+
+## 交互式 AI 研发助手流程边界
+
+本 Skill 继续作为现有 AI 研发助手的交互式主控，不是自动化 Runtime 的启动器。
+
+- 保留自然语言交互、用户控制阶段、人工 Review、网页端/客户端接力和原有任务生命周期。
+- 用户未明确要求自动化执行时，不调用、不模拟、不假设存在 Runtime。
+- 自动化流程必须由独立 Runtime 入口启动，并使用独立的 `automation/handoffs/` 状态命名空间。
+- 两套流程可加载相同通用 Skills 和垂直领域 Skills，但不得共享 ACTIVE_TASK、Writer Lease、自动计划或执行状态。
+- 共享 Skill 修复必须向后兼容现有交互式行为；无法证明兼容时采用独立实现，不修改本 Skill 的默认流程。
