@@ -95,7 +95,7 @@ Gemini Neon 网页端提出的核心方向成立：优先通过上下文工程�
 3. F02：请求模型写入 `requested_model_id`；`runtime_model_id` 默认 UNKNOWN；命令行布尔参数和普通状态 Patch 均不能伪造身份核验。
 4. F03：当前仓库尚无 Runtime、CLI Adapter 和 OS Sandbox Probe；无人值守 AGY 执行继续 BLOCKED，不能因文档设计而开放。
 
-内容级敏感信息扫描仍是原独立 Review 的 P1 整改项，不在本轮宣称已关闭。F01/F02 代码已通过本地 23 项 Python 单元与集成测试，但仍需独立 Review；F03 必须等 Runtime/CLI/OS Adapter 完成真实跨平台能力探测后才能关闭。
+内容级敏感信息扫描仍是原独立 Review 的 P1 整改项，不在本轮宣称已关闭。F01 本轮补充了证据基线保护、双文件失败回滚和状态根路径约束；新增测试尚未复跑。上一轮 23 项测试结果不代表本轮修改已通过。F02 防伪造机制已实现，但可信 Provider 身份仍 UNKNOWN；F03 必须等 Runtime/CLI/OS Adapter 完成真实跨平台能力探测后才能关闭。
 ---
 
 ## 三、对 Neon 原设计的评审 Findings

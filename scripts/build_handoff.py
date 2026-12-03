@@ -12,7 +12,9 @@ import subprocess
 from pathlib import Path
 from typing import Any, Optional
 
-from handoff_state import atomic_write_text, initialize_state_if_absent
+from handoff_state import (
+    atomic_write_text, exclusive_file_lock, initialize_state_if_absent, read_state_with_sha,
+)
 
 TASK_RE = re.compile(r"^TASK-[0-9]{8}-[A-Z0-9-]+$")
 SECRET_PATH_RE = re.compile(
@@ -139,6 +141,23 @@ def redact_log(text: str) -> str:
     return SECRET_VALUE_RE.sub(r"\1\2[REDACTED]", text)
 
 
+def frozen_snapshot_mismatches(existing_state: dict[str, Any], current_repos: dict[str, Any]) -> list[str]:
+    frozen_repos = existing_state.get("repos")
+    if not isinstance(frozen_repos, dict):
+        return ["state.repos is missing or invalid"]
+    mismatches: list[str] = []
+    if set(frozen_repos) != set(current_repos):
+        mismatches.append("repository set changed")
+    fields = ("url", "branch", "sha", "observed_head_sha", "dirty", "diff_sha256", "changed_paths")
+    for name in sorted(set(frozen_repos) & set(current_repos)):
+        frozen = frozen_repos[name]
+        current = current_repos[name]
+        for field in fields:
+            if frozen.get(field) != current.get(field):
+                mismatches.append(f"{name}.{field} changed")
+    return mismatches
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Create state once or refresh evidence; ACTIVE_TASK changes require CAS")
     parser.add_argument("--project-root", default=".")
@@ -230,230 +249,253 @@ def main() -> None:
         )
 
     handoffs_dir = project_root / "handoffs"
-    task_dir = handoffs_dir / args.task_id
-    artifacts_dir = task_dir / "artifacts"
-    decisions_dir = task_dir / "decisions"
-    reviews_dir = task_dir / "reviews"
-    diffs_dir = task_dir / "diffs"
-    for directory in (artifacts_dir, decisions_dir, reviews_dir, diffs_dir):
-        directory.mkdir(parents=True, exist_ok=True)
-
-    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    diff_files: dict[str, str] = {}
-    for name, diff_text in repo_diffs.items():
-        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
-        digest = sha256_text(diff_text)
-        patch_name = f"{safe_name}-{digest[:12]}.patch"
-        relative_diff_path = f"handoffs/{args.task_id}/diffs/{patch_name}"
-        atomic_write_text(diffs_dir / patch_name, diff_text)
-        diff_files[name] = relative_diff_path
-        repos[name]["diff_path"] = relative_diff_path
-
-    validation_status = args.test_status
-    validation_checks: list[dict[str, Any]] = []
-    test_excerpt = "(not run)"
-    test_log_display = None
-    if args.test_log:
-        log_path = Path(args.test_log)
-        if log_path.exists() and log_path.is_file():
-            lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            test_excerpt = redact_log("\n".join(lines[-100:]))
-            test_log_display = display_path(log_path, project_root)
-            if validation_status == "not_run":
-                validation_status = "partial"
+    with exclusive_file_lock(handoffs_dir / f".{args.task_id}.build.lock"):
+        task_dir = handoffs_dir / args.task_id
+        artifacts_dir = task_dir / "artifacts"
+        decisions_dir = task_dir / "decisions"
+        reviews_dir = task_dir / "reviews"
+        diffs_dir = task_dir / "diffs"
+        for directory in (artifacts_dir, decisions_dir, reviews_dir, diffs_dir):
+            directory.mkdir(parents=True, exist_ok=True)
+    
+        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        diff_files: dict[str, str] = {}
+        diff_writes: list[tuple[Path, str]] = []
+        for name, diff_text in repo_diffs.items():
+            safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
+            digest = sha256_text(diff_text)
+            patch_name = f"{safe_name}-{digest[:12]}.patch"
+            relative_diff_path = f"handoffs/{args.task_id}/diffs/{patch_name}"
+            diff_writes.append((diffs_dir / patch_name, diff_text))
+            diff_files[name] = relative_diff_path
+            repos[name]["diff_path"] = relative_diff_path
+    
+        validation_status = args.test_status
+        validation_checks: list[dict[str, Any]] = []
+        test_excerpt = "(not run)"
+        test_log_display = None
+        if args.test_log:
+            log_path = Path(args.test_log)
+            if log_path.exists() and log_path.is_file():
+                lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                test_excerpt = redact_log("\n".join(lines[-100:]))
+                test_log_display = display_path(log_path, project_root)
+                if validation_status == "not_run":
+                    validation_status = "partial"
+                validation_checks.append({
+                    "command": args.test_command or "(command not recorded)",
+                    "status": validation_status,
+                    "exit_code": args.test_exit_code,
+                    "environment": args.test_environment,
+                    "executed_at": now,
+                    "evidence_path": test_log_display,
+                })
+        elif args.test_command or args.test_exit_code is not None:
             validation_checks.append({
                 "command": args.test_command or "(command not recorded)",
                 "status": validation_status,
                 "exit_code": args.test_exit_code,
                 "environment": args.test_environment,
-                "executed_at": now,
-                "evidence_path": test_log_display,
+                "executed_at": now if validation_status != "not_run" else None,
+                "evidence_path": None,
             })
-    elif args.test_command or args.test_exit_code is not None:
-        validation_checks.append({
-            "command": args.test_command or "(command not recorded)",
-            "status": validation_status,
-            "exit_code": args.test_exit_code,
-            "environment": args.test_environment,
-            "executed_at": now if validation_status != "not_run" else None,
-            "evidence_path": None,
-        })
-
-    state = {
-        "schema_version": "1.1.0",
-        "task_id": args.task_id,
-        "title": args.title or args.task_id,
-        "project": {
-            "id": args.project_id or project_root.name,
-            "name": args.project_name or project_root.name,
-        },
-        "vertical_domain": args.vertical_domain,
-        "mode": args.mode,
-        "risk_level": args.risk_level,
-        "stage": args.stage,
-        "task_status": args.task_status,
-        "gate_status": args.gate_status,
-        "working_branch": primary["branch"],
-        "repos": repos,
-        "artifacts": {
-            "plan_doc_path": args.plan_doc,
-            "task_doc_path": args.task_doc,
-            "frozen_decisions_path": args.frozen_doc,
-            "evidence_bundle_path": f"handoffs/{args.task_id}/evidence-bundle.md",
-            "diff_path": f"handoffs/{args.task_id}/diffs/",
-            "test_report_path": test_log_display,
-            "next_prompt_path": f"handoffs/{args.task_id}/next-prompt.md",
-        },
-        "frozen_decisions": args.decision,
-        "last_hop": {
-            "client": args.last_client,
-            "provider": args.last_provider,
-            "model_profile": args.last_model_profile,
-            "requested_model_id": args.last_model_id,
-            "runtime_model_id": None,
-            "identity_verified": False,
-            "identity_status": "UNKNOWN",
-            "identity_source": None,
-            "identity_evidence_sha256": None,
-            "thinking": args.last_thinking,
-            "summary": args.summary,
-        },
-        "next_hop": {
-            "client": args.next_client,
-            "provider": args.next_provider,
-            "model_profile": args.next_model_profile,
-            "requested_model_id": args.next_model_id,
-            "runtime_model_id": None,
-            "identity_verified": False,
-            "identity_status": "UNKNOWN",
-            "identity_source": None,
-            "identity_evidence_sha256": None,
-            "thinking": args.next_thinking,
-            "goal": args.next_goal,
-        },
-        "writer_lease": {
-            "status": "free",
-            "client": None,
-            "model_profile": None,
-            "runtime_model_id": None,
-            "scope": [],
-            "acquired_at": None,
-            "expires_at": None,
-        },
-        "review_policy": {
-            "required_independent_review": True,
-            "reviewer_read_only": True,
-            "author_models": [],
-            "excluded_reviewers": [],
-        },
-        "authorization": {
-            "authorized_actions": [],
-            "denied_actions": [],
-            "authorized_by": None,
-            "authorized_at": None,
-        },
-        "validation": {
-            "status": validation_status,
-            "checks": validation_checks,
-        },
-        "retry_control": {
-            "retry_count": 0,
-            "max_retries": 3,
-            "last_error_signature": None,
-            "model_escalation_level": 0,
-        },
-        "handoff": {
-            "protocol_version": "1.1.0",
-            "state_revision": 1,
-            "baseline_policy": "ignore_handoff_metadata_only",
-            "previous_state_sha": None,
-            "captured_at": now,
-        },
-        "updated_at": now,
-    }
-
-    created = initialize_state_if_absent(project_root, args.task_id, state)
-
-    repo_lines = [
-        "| 仓库 | 角色 | URL | 分支 | 基线 SHA | 观察 HEAD | 工作区 | Diff 文件 | Diff SHA-256 |",
-        "|---|---|---|---|---|---|---|---|---|",
-    ]
-    for name, item in repos.items():
-        dirty = "dirty" if item["dirty"] else "clean"
-        repo_lines.append(
-            f"| {name} | {item['role']} | {item['url']} | {item['branch']} | "
-            f"{item['sha']} | {item['observed_head_sha']} | {dirty} | "
-            f"{item['diff_path']} | {item['diff_sha256']} |"
-        )
-
-    changed_lines = []
-    for name, item in repos.items():
-        for path in item["changed_paths"]:
-            changed_lines.append(f"- {name}: {path}")
-    if not changed_lines:
-        changed_lines = ["- (no changed files detected)"]
-
-    evidence = f"""# Evidence Bundle: {args.task_id}
-
-生成时间：{now}
-阶段：{args.stage}；模式：{args.mode}；风险：{args.risk_level}
-
-## 仓库快照与 Diff
-
-{chr(10).join(repo_lines)}
-
-## 变更文件
-
-{chr(10).join(changed_lines)}
-
-## 确定性校验
-
-- 状态：{validation_status}
-- 命令：{args.test_command or '(not recorded)'}
-- 环境：{args.test_environment or '(not recorded)'}
-- 退出码：{args.test_exit_code if args.test_exit_code is not None else '(not recorded)'}
-- 日志路径：{test_log_display or '(not recorded)'}
-- 日志摘要：
-
-~~~text
-{test_excerpt}
-~~~
-
-## 未包含文件
-
-{chr(10).join('- ' + p for p in skipped_paths) if skipped_paths else '- (none)'}
-
-注意：Diff 按仓库分别写入 diffs/<repo>-<sha256>.patch，不能跨仓库直接合并应用。未执行的测试、构建、联调和验收不构成通过证据。生成后仍须人工检查 Diff 是否包含密钥、隐私数据或不属于任务范围的文件。
-"""
-    atomic_write_text(task_dir / "evidence-bundle.md", evidence)
-
-    prompt = f"""# 下一棒接力卡：{args.task_id}
-
-目标客户端：{args.next_client}
-模型 Profile：{args.next_model_profile}；请求模型 ID：{args.next_model_id or 'UNKNOWN'}；实际运行模型 ID：UNKNOWN
-思考档位：{args.next_thinking}；模式/风险：{args.mode} / {args.risk_level}
-唯一目标：{args.next_goal}
-
-按顺序读取 handoffs/ACTIVE_TASK.json、handoffs/{args.task_id}/state.json、evidence-bundle.md 和 diffs/<repo>-<sha256>.patch，再读取 state 指向的 Specs、冻结裁定和项目 Adapter。
-
-接手前核对 task_id、仓库 URL、分支、完整 SHA、当前 HEAD、工作区状态、模型身份、工具权限和 writer_lease。除 handoffs/** 元数据外出现任何基线变化，先暂停并重新评估。
-
-模型 Profile、请求模型 ID 和模型列表均不能证明本次实际运行身份。没有可信 CLI/Provider 证据时保持 UNKNOWN；需要独立评审时不得签署独立 PASS。
-
-只完成 next_hop.goal，不扩大文件范围，不改变冻结裁定，不执行未授权的数据库、生产、资金、交易、部署或 CI/CD 操作。Reviewer 对被审产物只读；证据不足时标记 blocked / not_run。
-
-完成后更新 artifacts/ 或 reviews/；如需修改 state.json，必须通过 scripts/update_handoff_state.py 提交 expected revision 与 SHA；记录真实 Diff、命令、退出码和未验证项。Writer Lease 由专用租约操作管理，不得直接覆盖 state 字段。
-"""
-    atomic_write_text(task_dir / "next-prompt.md", prompt)
-
-    print(f"[OK] Handoff artifacts written: {task_dir}")
-    if created:
-        print("[OK] Initial state created atomically; ACTIVE_TASK was set only if previously empty.")
-    else:
-        print("[SAFE] Existing state.json and ACTIVE_TASK.json preserved; this run refreshed evidence only.")
-    print("[NOTE] State changes require scripts/update_handoff_state.py with revision + SHA compare-and-swap.")
-    print("[NOTE] No tests, builds, services, database operations, CI/CD, or deployments are executed by this script.")
-
-
+    
+        state = {
+            "schema_version": "1.1.0",
+            "task_id": args.task_id,
+            "title": args.title or args.task_id,
+            "project": {
+                "id": args.project_id or project_root.name,
+                "name": args.project_name or project_root.name,
+            },
+            "vertical_domain": args.vertical_domain,
+            "mode": args.mode,
+            "risk_level": args.risk_level,
+            "stage": args.stage,
+            "task_status": args.task_status,
+            "gate_status": args.gate_status,
+            "working_branch": primary["branch"],
+            "repos": repos,
+            "artifacts": {
+                "plan_doc_path": args.plan_doc,
+                "task_doc_path": args.task_doc,
+                "frozen_decisions_path": args.frozen_doc,
+                "evidence_bundle_path": f"handoffs/{args.task_id}/evidence-bundle.md",
+                "diff_path": f"handoffs/{args.task_id}/diffs/",
+                "test_report_path": test_log_display,
+                "next_prompt_path": f"handoffs/{args.task_id}/next-prompt.md",
+            },
+            "frozen_decisions": args.decision,
+            "last_hop": {
+                "client": args.last_client,
+                "provider": args.last_provider,
+                "model_profile": args.last_model_profile,
+                "requested_model_id": args.last_model_id,
+                "runtime_model_id": None,
+                "identity_verified": False,
+                "identity_status": "UNKNOWN",
+                "identity_source": None,
+                "identity_evidence_sha256": None,
+                "thinking": args.last_thinking,
+                "summary": args.summary,
+            },
+            "next_hop": {
+                "client": args.next_client,
+                "provider": args.next_provider,
+                "model_profile": args.next_model_profile,
+                "requested_model_id": args.next_model_id,
+                "runtime_model_id": None,
+                "identity_verified": False,
+                "identity_status": "UNKNOWN",
+                "identity_source": None,
+                "identity_evidence_sha256": None,
+                "thinking": args.next_thinking,
+                "goal": args.next_goal,
+            },
+            "writer_lease": {
+                "status": "free",
+                "client": None,
+                "model_profile": None,
+                "runtime_model_id": None,
+                "scope": [],
+                "acquired_at": None,
+                "expires_at": None,
+            },
+            "review_policy": {
+                "required_independent_review": True,
+                "reviewer_read_only": True,
+                "author_models": [],
+                "excluded_reviewers": [],
+            },
+            "authorization": {
+                "authorized_actions": [],
+                "denied_actions": [],
+                "authorized_by": None,
+                "authorized_at": None,
+            },
+            "validation": {
+                "status": validation_status,
+                "checks": validation_checks,
+            },
+            "retry_control": {
+                "retry_count": 0,
+                "max_retries": 3,
+                "last_error_signature": None,
+                "model_escalation_level": 0,
+            },
+            "handoff": {
+                "protocol_version": "1.1.0",
+                "state_revision": 1,
+                "baseline_policy": "ignore_handoff_metadata_only",
+                "previous_state_sha": None,
+                "captured_at": now,
+            },
+            "updated_at": now,
+        }
+    
+        state_path = task_dir / "state.json"
+        if state_path.is_file():
+            existing_state, _ = read_state_with_sha(state_path)
+            mismatches = frozen_snapshot_mismatches(existing_state, repos)
+            if mismatches:
+                raise SystemExit(
+                    "BLOCKED: current repository snapshot differs from this task's frozen baseline: "
+                    + ", ".join(mismatches)
+                    + ". Preserve this task and create a new task or use an explicitly reviewed baseline-refresh operation."
+                )
+            print("[SAFE] Existing task baseline matches; state, Diff, evidence and next-prompt are preserved.")
+            return
+    
+        repo_lines = [
+            "| 仓库 | 角色 | URL | 分支 | 基线 SHA | 观察 HEAD | 工作区 | Diff 文件 | Diff SHA-256 |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
+        for name, item in repos.items():
+            dirty = "dirty" if item["dirty"] else "clean"
+            repo_lines.append(
+                f"| {name} | {item['role']} | {item['url']} | {item['branch']} | "
+                f"{item['sha']} | {item['observed_head_sha']} | {dirty} | "
+                f"{item['diff_path']} | {item['diff_sha256']} |"
+            )
+    
+        changed_lines = []
+        for name, item in repos.items():
+            for path in item["changed_paths"]:
+                changed_lines.append(f"- {name}: {path}")
+        if not changed_lines:
+            changed_lines = ["- (no changed files detected)"]
+    
+        evidence = f"""# Evidence Bundle: {args.task_id}
+    
+    生成时间：{now}
+    阶段：{args.stage}；模式：{args.mode}；风险：{args.risk_level}
+    
+    ## 仓库快照与 Diff
+    
+    {chr(10).join(repo_lines)}
+    
+    ## 变更文件
+    
+    {chr(10).join(changed_lines)}
+    
+    ## 确定性校验
+    
+    - 状态：{validation_status}
+    - 命令：{args.test_command or '(not recorded)'}
+    - 环境：{args.test_environment or '(not recorded)'}
+    - 退出码：{args.test_exit_code if args.test_exit_code is not None else '(not recorded)'}
+    - 日志路径：{test_log_display or '(not recorded)'}
+    - 日志摘要：
+    
+    ~~~text
+    {test_excerpt}
+    ~~~
+    
+    ## 未包含文件
+    
+    {chr(10).join('- ' + p for p in skipped_paths) if skipped_paths else '- (none)'}
+    
+    注意：Diff 按仓库分别写入 diffs/<repo>-<sha256>.patch，不能跨仓库直接合并应用。未执行的测试、构建、联调和验收不构成通过证据。生成后仍须人工检查 Diff 是否包含密钥、隐私数据或不属于任务范围的文件。
+    """
+        for patch_path, patch_content in diff_writes:
+            atomic_write_text(patch_path, patch_content)
+    
+        atomic_write_text(task_dir / "evidence-bundle.md", evidence)
+    
+        prompt = f"""# 下一棒接力卡：{args.task_id}
+    
+    目标客户端：{args.next_client}
+    模型 Profile：{args.next_model_profile}；请求模型 ID：{args.next_model_id or 'UNKNOWN'}；实际运行模型 ID：UNKNOWN
+    思考档位：{args.next_thinking}；模式/风险：{args.mode} / {args.risk_level}
+    唯一目标：{args.next_goal}
+    
+    按顺序读取 handoffs/ACTIVE_TASK.json、handoffs/{args.task_id}/state.json、evidence-bundle.md 和 diffs/<repo>-<sha256>.patch，再读取 state 指向的 Specs、冻结裁定和项目 Adapter。
+    
+    接手前核对 task_id、仓库 URL、分支、完整 SHA、当前 HEAD、工作区状态、模型身份、工具权限和 writer_lease。除 handoffs/** 元数据外出现任何基线变化，先暂停并重新评估。
+    
+    模型 Profile、请求模型 ID 和模型列表均不能证明本次实际运行身份。没有可信 CLI/Provider 证据时保持 UNKNOWN；需要独立评审时不得签署独立 PASS。
+    
+    只完成 next_hop.goal，不扩大文件范围，不改变冻结裁定，不执行未授权的数据库、生产、资金、交易、部署或 CI/CD 操作。Reviewer 对被审产物只读；证据不足时标记 blocked / not_run。
+    
+    完成后更新 artifacts/ 或 reviews/；如需修改 state.json，必须通过 scripts/update_handoff_state.py 提交 expected revision 与 SHA；记录真实 Diff、命令、退出码和未验证项。Writer Lease 由专用租约操作管理，不得直接覆盖 state 字段。
+    """
+        atomic_write_text(task_dir / "next-prompt.md", prompt)
+    
+        created = initialize_state_if_absent(project_root, args.task_id, state)
+        if not created:
+            raise SystemExit(
+                "BLOCKED: task state was concurrently created outside the handoff builder lock; "
+                "no evidence refresh was attempted."
+            )
+    
+        print(f"[OK] Handoff artifacts written: {task_dir}")
+        if created:
+            print("[OK] Initial state created atomically; ACTIVE_TASK was set only if previously empty.")
+        else:
+            print("[SAFE] Existing state.json and ACTIVE_TASK.json preserved; this run refreshed evidence only.")
+        print("[NOTE] State changes require scripts/update_handoff_state.py with revision + SHA compare-and-swap.")
+        print("[NOTE] No tests, builds, services, database operations, CI/CD, or deployments are executed by this script.")
+    
+    
 if __name__ == "__main__":
     main()

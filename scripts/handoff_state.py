@@ -160,10 +160,14 @@ def exclusive_file_lock(lock_path: Path, timeout_seconds: float = 10.0) -> Itera
 
 
 def _resolve_handoffs(project_root: Path, handoff_root: Optional[Path] = None) -> Path:
-    if handoff_root is None:
-        return project_root / "handoffs"
-    candidate = Path(handoff_root)
-    return candidate if candidate.is_absolute() else project_root / candidate
+    root = Path(project_root).resolve()
+    candidate = root / "handoffs" if handoff_root is None else Path(handoff_root)
+    resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise HandoffValidationError("handoff_root must resolve inside project_root") from exc
+    return resolved
 
 
 def _display_state_path(project_root: Path, handoffs: Path, task_id: str) -> str:
@@ -215,11 +219,20 @@ def initialize_state_if_absent(
         initial["handoff"].setdefault("previous_state_sha", None)
         atomic_write_json(state_path, initial)
         if initial.get("task_status") not in {"COMPLETED", "CANCELLED"} and current_id in (None, ""):
-            atomic_write_json(active_path, {
-                "active_task_id": task_id,
-                "state_path": _display_state_path(project_root, handoffs, task_id),
-                "updated_at": initial.get("updated_at"),
-            })
+            try:
+                atomic_write_json(active_path, {
+                    "active_task_id": task_id,
+                    "state_path": _display_state_path(project_root, handoffs, task_id),
+                    "updated_at": initial.get("updated_at"),
+                })
+            except BaseException:
+                try:
+                    state_path.unlink(missing_ok=True)
+                except OSError as rollback_error:
+                    raise HandoffStateError(
+                        f"ACTIVE_TASK initialization failed and new state rollback failed: {state_path}"
+                    ) from rollback_error
+                raise
         return True
 
 
@@ -318,22 +331,32 @@ def patch_state(
                 raise HandoffValidationError("ACTIVE_TASK can only be cleared for a paused or terminal task")
 
         previous_sha = current_sha
+        original_state_bytes = state_path.read_bytes()
         updated.setdefault("handoff", {})
         updated["handoff"]["state_revision"] = current_revision + 1
         updated["handoff"]["previous_state_sha"] = previous_sha
         updated["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        atomic_write_json(state_path, updated)
-        updated_sha = sha256_bytes(state_path.read_bytes())
-        if new_active_task_id is not ...:
-            now = updated["updated_at"]
-            new_pointer = (
-                {"active_task_id": None, "state_path": None, "updated_at": now}
-                if new_active_task_id is None else
-                {"active_task_id": new_active_task_id,
-                 "state_path": _display_state_path(project_root, handoffs, new_active_task_id),
-                 "updated_at": now}
-            )
-            atomic_write_json(active_path, new_pointer)
+        try:
+            atomic_write_json(state_path, updated)
+            updated_sha = sha256_bytes(state_path.read_bytes())
+            if new_active_task_id is not ...:
+                now = updated["updated_at"]
+                new_pointer = (
+                    {"active_task_id": None, "state_path": None, "updated_at": now}
+                    if new_active_task_id is None else
+                    {"active_task_id": new_active_task_id,
+                     "state_path": _display_state_path(project_root, handoffs, new_active_task_id),
+                     "updated_at": now}
+                )
+                atomic_write_json(active_path, new_pointer)
+        except BaseException:
+            try:
+                atomic_write_bytes(state_path, original_state_bytes)
+            except BaseException as rollback_error:
+                raise HandoffStateError(
+                    f"State transaction failed and rollback failed; manual recovery required: {state_path}"
+                ) from rollback_error
+            raise
         return updated, updated_sha
 
 

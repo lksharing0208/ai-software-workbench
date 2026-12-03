@@ -52,10 +52,27 @@ class BuildHandoffIntegrationTests(unittest.TestCase):
         before_state = state_path.read_bytes()
         active_path = self.repo / "handoffs" / "ACTIVE_TASK.json"
         before_active = active_path.read_bytes()
+        evidence_path = self.repo / "handoffs" / first / "evidence-bundle.md"
+        prompt_path = self.repo / "handoffs" / first / "next-prompt.md"
+        before_evidence = evidence_path.read_bytes()
+        before_prompt = prompt_path.read_bytes()
 
         self.build(first, "--title", "attempted replacement", "--task-status", "COMPLETED")
         self.assertEqual(before_state, state_path.read_bytes())
         self.assertEqual(before_active, active_path.read_bytes())
+        self.assertEqual(before_evidence, evidence_path.read_bytes())
+        self.assertEqual(before_prompt, prompt_path.read_bytes())
+
+        (self.repo / "README.md").write_text("changed after freeze\n", encoding="utf-8")
+        drift = subprocess.run(
+            [sys.executable, str(SCRIPT), "--project-root", str(self.repo), "--task-id", first],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(0, drift.returncode)
+        self.assertIn("diff_sha256 changed", drift.stderr)
+        self.assertEqual(before_state, state_path.read_bytes())
+        self.assertEqual(before_active, active_path.read_bytes())
+        self.assertEqual(before_evidence, evidence_path.read_bytes())
 
         self.build(second)
         active = json.loads(active_path.read_text(encoding="utf-8"))

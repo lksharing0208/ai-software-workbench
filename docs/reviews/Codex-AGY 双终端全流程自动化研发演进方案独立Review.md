@@ -488,3 +488,57 @@ Reviewer 标签：本次 ChatGPT 会话可用模型标识为 GPT-6.2。该标识
 ### 10.2 当前 P0 总结
 
 F01、F02 已有代码实现和本地测试，但独立 Review 尚未签署。F03 由于 Runtime 不存在，尚未完成代码层关闭。因此 **P0 总体状态仍为 BLOCKED，不允许开放无人值守 Runtime**。本次本地测试不是跨平台实测，也不代表 AGY 沙箱或 Provider 身份已核验。
+
+
+## 十一、通用 P0 复审与二次整改记录（2026-12-03）
+
+> 复审基线：`ai-software-workbench/main`，复审输入为本轮开始时最新 HEAD。以下为源码复核与整改记录；未取得 Provider 可信运行身份取证，因此不将本节作为异构独立 Reviewer 的正式签署。
+
+### 11.1 复审结论
+
+| Finding | 复审结果 | 处置 |
+|---|---|---|
+| F01 — state / ACTIVE_TASK 覆盖 | 原 create-only、CAS、锁机制保留；发现同一 task 重跑会用当前仓库快照覆盖旧 evidence，且 state 与 ACTIVE_TASK 两文件写入缺少失败回滚 | 本轮新增冻结快照比对、同任务证据只读保护、每任务构建锁、状态/指针写入失败回滚及 handoff_root 项目根约束 |
+| F02 — 模型身份伪造 | 请求模型与实际模型分离；布尔参数和普通 Patch 不能将身份标记为 VERIFIED | 继续保持实际模型身份 UNKNOWN；无可信 Provider Adapter，不允许独立 Review 身份通过 |
+| F03 — AGY 无人值守与沙箱 | 仓库仍无 Runtime、CLI Adapter、OS Adapter 和 Sandbox Probe | BLOCKED，转入下一阶段安全底座实施 |
+
+### 11.2 F01 新发现与修复
+
+**Finding F01-R1：冻结基线与证据包可能漂移**
+
+原实现重复执行 `build_handoff.py` 时虽然不重建 state，但仍重新采集当前 HEAD/Diff 并覆盖固定的 `evidence-bundle.md` 和 `next-prompt.md`。因此 state 中冻结的仓库 SHA/Diff SHA 与证据包可能不一致。
+
+整改：
+- 同一 task 的构建由独立文件锁串行化；
+- 已有 state 时比较仓库集合、URL、branch、base SHA、observed HEAD、dirty 状态、Diff SHA 和 changed paths；
+- 基线一致时不重写 state、Diff、evidence 或 next-prompt；
+- 基线不一致时以 BLOCKED 退出，要求新建 task 或走显式审查过的基线刷新流程；
+- 新任务的 Diff/evidence 先准备，再 create-only 初始化 state，避免重跑覆盖既有证据。
+
+**Finding F01-R2：state 与 ACTIVE_TASK 双文件提交存在部分失败窗口**
+
+原实现先替换 state，再替换 ACTIVE_TASK。如果第二步失败，可能出现 state 已终结而 ACTIVE_TASK 仍指向旧任务的情况。
+
+整改：
+- 初始化时 ACTIVE_TASK 写入失败，删除本次新建 state；
+- Patch 同时切换 ACTIVE_TASK 时，指针写入失败则将 state 原子回滚到原始字节；
+- 回滚本身失败时抛出明确的人工恢复错误，不吞掉异常；
+- `handoff_root` 经 resolve 后必须位于 project_root 内，阻止路径穿越、外部目录和符号链接越界。
+
+### 11.3 F02 复审边界
+
+- `requested_model_id` 仅表示请求值，不作为真实模型身份。
+- `runtime_model_id` 保持 UNKNOWN/null，`identity_verified` 保持 false。
+- CLI 布尔参数不能写入身份通过状态；普通 Patch 不能改写 last_hop / next_hop 身份取证字段。
+- 尚无可信 Provider/CLI 身份适配器，因此 F02 的“防伪造”代码边界已实现，但可信身份核验能力尚未实现。
+
+### 11.4 验证与签署状态
+
+本轮新增 3 项状态安全测试和 1 项集成测试扩展，覆盖 handoff_root 越界、ACTIVE_TASK 写入失败回滚、Patch 双文件回滚、同任务证据保持和基线漂移阻断。**新增测试尚未在本执行环境运行**；上一轮记录的 23 项测试结果不自动适用于本次修改。
+
+复审模型会话标签为 GPT-6.2；没有可信 Provider runtime identity evidence，不能证明与先前实现者的模型身份独立。因此：
+- 技术复审结论：F01 代码整改已补强，等待本地测试复跑；
+- F02：防伪造路径已实现，真实 Provider 身份仍 UNKNOWN；
+- F03：BLOCKED；
+- **P0 总体：BLOCKED，不签署正式独立 PASS。**
+

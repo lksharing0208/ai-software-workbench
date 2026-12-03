@@ -249,6 +249,49 @@ class HandoffStateTests(unittest.TestCase):
         pointer = json.loads((self.root / "handoffs" / "ACTIVE_TASK.json").read_text())
         self.assertIsNone(pointer["active_task_id"])
 
+
+    def test_handoff_root_cannot_escape_project_root(self) -> None:
+        outside = Path(self.temp.name).parent / "outside-handoffs"
+        with self.assertRaises(HandoffValidationError):
+            initialize_state_if_absent(self.root, "TASK-20261203-OUTSIDE", sample_state("TASK-20261203-OUTSIDE"),
+                                       handoff_root=outside)
+
+    def test_create_rolls_back_state_when_active_pointer_write_fails(self) -> None:
+        task = "TASK-20261203-CREATE-ROLLBACK"
+        original = __import__("handoff_state").atomic_write_json
+        def fail_active(path, value):
+            if path.name == "ACTIVE_TASK.json":
+                raise OSError("simulated ACTIVE_TASK replace failure")
+            return original(path, value)
+        with mock.patch("handoff_state.atomic_write_json", side_effect=fail_active):
+            with self.assertRaises(OSError):
+                initialize_state_if_absent(self.root, task, sample_state(task))
+        self.assertFalse((self.root / "handoffs" / task / "state.json").exists())
+        pointer_path = self.root / "handoffs" / "ACTIVE_TASK.json"
+        self.assertFalse(pointer_path.exists())
+
+    def test_patch_rolls_back_state_when_active_pointer_write_fails(self) -> None:
+        task = "TASK-20261203-PATCH-ROLLBACK"
+        initialize_state_if_absent(self.root, task, sample_state(task))
+        state_path = self.root / "handoffs" / task / "state.json"
+        pointer_path = self.root / "handoffs" / "ACTIVE_TASK.json"
+        before_state = state_path.read_bytes()
+        before_pointer = pointer_path.read_bytes()
+        original = __import__("handoff_state").atomic_write_json
+        def fail_active(path, value):
+            if path.name == "ACTIVE_TASK.json":
+                raise OSError("simulated ACTIVE_TASK replace failure")
+            return original(path, value)
+        with mock.patch("handoff_state.atomic_write_json", side_effect=fail_active):
+            with self.assertRaises(OSError):
+                patch_state(
+                    self.root, task, {"task_status": "COMPLETED"},
+                    expected_state_revision=1, expected_state_sha=sha256_bytes(before_state),
+                    expected_active_task_id=task, new_active_task_id=None,
+                )
+        self.assertEqual(before_state, state_path.read_bytes())
+        self.assertEqual(before_pointer, pointer_path.read_bytes())
+
     def test_atomic_replace_failure_keeps_original(self) -> None:
         target = self.root / "atomic.json"
         atomic_write_json(target, {"old": True})
