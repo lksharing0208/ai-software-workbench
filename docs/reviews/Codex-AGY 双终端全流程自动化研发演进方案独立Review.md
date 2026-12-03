@@ -575,3 +575,15 @@ F01、F02 已有代码实现和本地测试，但独立 Review 尚未签署。F0
 ### 12.3 当前结论
 
 新增代码的测试尚未在本轮执行；不引用上一轮测试结果作为本轮证据。没有可信 Sandbox Provider，因此 ProcessSupervisor 不会启动真实 Agent 执行。F03 仍 BLOCKED；F06/F07/F09 为实现部分原语、等待 Runtime 集成和测试的状态。
+
+
+## 十三、通用 Runtime / Finance Adapter 实施复核状态
+
+本轮新增 Runtime 计划编排内核和 Finance plan-only Adapter：
+
+- `PlanValidator`：校验 main 分支、冻结 SHA、项目根路径 allowlist、禁止操作、风险门禁、独立 Reviewer 和 DAG 无环。
+- `RuntimeStateStore`：自动化独立状态根、create-only、CAS revision/SHA、plan SHA 防篡改。
+- `RuntimeOrchestrator`：显式 opt-in 创建计划；goal 需要可信审批、sandbox/CLI/model/account readiness 和 executor。
+- `FinanceProjectContext`：仓库与路径范围从真实 Project Adapter 注入，金融执行默认关闭。
+
+**未签署项：** 新增 Runtime/Finance 测试未执行；Project Adapter YAML 可信加载器、用户 CLI、Sandbox Provider、ApprovalProvider、GoalExecutor 和跨平台验证尚未完成。F03 仍 BLOCKED，不能开放 Agent 自动执行。

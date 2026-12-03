@@ -101,3 +101,18 @@ AI 交易员专家输出不能代替真实交易员或业务负责人签署。
 - `docs/AI 金融投资研发助手 — 自动化全链路实施升级计划.md`
 - `docs/双轨研发流程与垂直领域自动化扩展规范.md`
 - `docs/多引擎多终端自动化研发实施计划.md`
+
+
+## 十、当前实施状态：Finance 计划模式
+
+本轮已新增 `runtime/adapters/finance.py`，并将 `verticals/finance/automation-adapter.yaml` 调整为 **planning_only**：
+
+- `enabled: true`：允许用户显式选择金融自动化研发的计划模式；
+- `planning_enabled: true`：可创建只读勘探与研发计划；
+- `execution_enabled: false`：禁止启动 Agent 自动写入；
+- 仓库路径、main SHA 和允许文件范围必须来自目标项目的真实 Project Adapter；不硬编码猜测 ai-finance-front/backend/MCP 仓库路径；
+- 复用现有 Finance DOMAIN、12 个专业 Skills、References、Templates 和 Scripts；
+- 计划门禁包含数据血缘、PIT、策略冻结、账本权威、MCP scope、独立策略/账本 Review；
+- 真实交易、账户资金写入、生产 DDL、CI/CD、部署、push/merge 始终禁止。
+
+通用 Runtime 已有 `create_plan` / `execute_goal` API，但尚无 `wb plan` / `wb goal` 命令包装器。当前 `execute_goal` 因 Finance execution disabled、可信 Sandbox/Approval/Model Identity Provider 缺失而 BLOCKED。新增测试尚未执行，不能标记生产就绪。

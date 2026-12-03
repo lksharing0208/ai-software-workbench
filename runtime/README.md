@@ -1,6 +1,6 @@
 # 自动化 Runtime 安全底座
 
-> 状态：安全基础模块已建立；自动化 Runtime Orchestrator 和可信 Sandbox Provider 尚未实现。默认禁止实际 Agent 执行。
+> 状态：安全基础模块已建立；Runtime 的 Plan / State / Orchestrator 核心已实现；可信 Sandbox Provider 和 GoalExecutor 尚未实现。默认禁止实际 Agent 执行。
 
 ## 模块
 
@@ -11,6 +11,10 @@
 - `runtime/cli/codex.py`：Codex CLI 版本/参数探测及安全执行参数构建。
 - `runtime/cli/antigravity.py`：AGY CLI 版本/参数探测、权限 deny 规则校验及安全参数构建。
 - `runtime/state/lease.py`：自动化任务独立 Writer Lease、fencing token、心跳和作用域检查。
+- `runtime/plan.py`：冻结仓库基线、任务 DAG、风险和独立 Review 校验。
+- `runtime/state/store.py`：自动化计划/状态 create-only、CAS 和 plan SHA 防篡改。
+- `runtime/orchestrator.py`：显式 opt-in 的计划 API 与 fail-closed Goal API。
+- `runtime/adapters/finance.py`：金融领域计划模式 ProjectContext。
 
 ## 重要限制
 
@@ -30,4 +34,4 @@
 
 ## 当前禁止事项
 
-没有可信 Sandbox Provider、Runtime 调度器和跨平台验收前，不得调用模型进行无人值守代码写入，不得执行 CI/CD、push/merge、生产写入、真实交易或资金操作。
+没有可信 Sandbox Provider、ApprovalProvider、GoalExecutor 和跨平台验收前，不得调用模型进行无人值守代码写入，不得执行 CI/CD、push/merge、生产写入、真实交易或资金操作。
