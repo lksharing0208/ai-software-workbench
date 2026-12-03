@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [],
+    "ask": [],
+    "deny": [
+      "unsandboxed(*)",
+      "read_url(*)",
+      "execute_url(*)",
+      "mcp(*)",
+      "command(regex:git push.*)",
+      "command(regex:git merge.*)",
+      "command(regex:git reset --hard.*)",
+      "command(regex:git clean.*)",
+      "command(regex:gh pr merge.*)",
+      "command(regex:gh workflow.*)",
+      "command(regex:gh release.*)",
+      "command(regex:mvn deploy.*)",
+      "command(regex:gradle publish.*)",
+      "command(regex:npm publish.*)",
+      "command(regex:pnpm publish.*)",
+      "command(regex:yarn publish.*)",
+      "command(regex:kubectl.*)",
+      "command(regex:helm.*)",
+      "command(regex:terraform.*)",
+      "command(regex:psql.*)",
+      "command(regex:mysql.*)",
+      "command(regex:curl.*)",
+      "command(regex:wget.*)",
+      "command(regex:rm -rf.*)",
+      "command(regex:Remove-Item.*)",
+      "command(regex:del /s.*)",
+      "command(sudo)",
+      "write_file(.git/)"
+    ]
+  }
+}

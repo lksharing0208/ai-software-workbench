@@ -543,3 +543,35 @@ F01、F02 已有代码实现和本地测试，但独立 Review 尚未签署。F0
 - F03：BLOCKED；
 - **P0 总体：BLOCKED，不签署正式独立 PASS。**
 
+
+## 十二、自动化执行安全底座实现复核（2026-12-03）
+
+本轮新增安全代码已建立，但本节不构成生产就绪或 P0 F03 关闭签署。
+
+| Finding / 风险 | 当前整改 | 剩余门禁 |
+|---|---|---|
+| F03 — Sandbox / unattended execution | 新增 Sandbox Capability fail-closed、OS ProcessSupervisor、Codex/AGY Adapter | 无可信 Sandbox Provider；真实 CLI、账户和 OS 沙箱探测未完成，仍 BLOCKED |
+| F06 — Writer Lease fencing | 新增自动化独立 LeaseManager、单调 fencing token、heartbeat、scope 和本机过期进程核验 | 未集成每次文件写入和失租进程终止；跨主机租约不自动回收 |
+| F07 — 操作权限不足 | 新增 Operation allowlist、hard deny、风险级别、项目根路径约束 | 尚未接入 Runtime 调度与每个工具调用 |
+| F09 — 内容级敏感信息 | 新增 token/private key/credential URL scanner，并接入 handoff Diff、remote URL、敏感路径和测试日志 | 新增测试未运行；模型输出和 Runtime 日志保存链路尚未接入 |
+
+### 12.1 Codex Adapter
+
+- Reviewer/Planner 使用 `--sandbox read-only`；
+- Implementer/Tester 使用 `--sandbox workspace-write`；
+- 使用 `--ask-for-approval never`，使沙箱外请求失败而不是无人值守放行；
+- 显式覆盖 `sandbox_workspace_write.network_access=false`；
+- 使用 `--ephemeral`，禁止 `--yolo`、`danger-full-access` 和绕过审批参数；
+- CLI help 探测不等于真实 sandbox canary，仍需 Provider 证明。
+
+### 12.2 Antigravity Adapter
+
+- AGY `--mode=auto` 只有在账户、CLI 版本、平台和沙箱全部核验后才能运行；
+- headless auto-mode 在沙箱不可用时可能回退到默认模式；
+- fine-grained permission deny 必须包含 `unsandboxed(*)`、网络/MCP 和 Git push/merge、CI/CD、发布、生产工具禁止规则；
+- `--effort xhigh` 对应 Extra High；
+- 当前 Windows Adapter 明确拒绝无人值守运行，等待 Windows permission/sandbox provider。
+
+### 12.3 当前结论
+
+新增代码的测试尚未在本轮执行；不引用上一轮测试结果作为本轮证据。没有可信 Sandbox Provider，因此 ProcessSupervisor 不会启动真实 Agent 执行。F03 仍 BLOCKED；F06/F07/F09 为实现部分原语、等待 Runtime 集成和测试的状态。

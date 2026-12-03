@@ -658,3 +658,15 @@ P0–P5 按依赖推进。P6 是可选编排增强，不是 MVP 的前置条件�
 ### 15.6 Finance 演进
 
 当前 AI 金融投资研发助手继续使用既有 Finance Adapter 和 12 个金融专业 Skills。下一阶段新增独立的 AI 金融投资自动化研发助手，复用 Finance 领域知识和金融专项门禁，但使用独立 Runtime、独立计划、独立任务状态和独立活动指针。自动化金融研发不获得自动下单、资金写入、生产 DDL、生产发布或 CI/CD 权限。
+
+
+## 十六、自动化执行安全底座
+
+自动化 Runtime 必须通过操作级权限、内容敏感信息扫描、可信 OS Sandbox Capability、CLI 能力探测、进程树管理和 Writer Lease fencing。现有交互式助手不强制迁移或改变默认流程。
+
+- 现有助手状态根：`handoffs/`。
+- 自动化状态根：`automation/handoffs/`。
+- 未知动作、未知风险、路径越界、模型身份未知、沙箱 UNKNOWN 均 fail closed。
+- Codex / AGY 仅通过受控 Adapter 构造参数；禁止绕过审批、全权限和未经授权网络。
+- 自动化状态、Lease、计划和执行日志独立于助手任务。
+- 当前安全底座仅有代码原语；可信 Sandbox Provider、Runtime Orchestrator 和跨平台验证尚未完成，F03 保持 BLOCKED。
