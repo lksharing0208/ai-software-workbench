@@ -233,6 +233,22 @@ class HandoffStateTests(unittest.TestCase):
             patch_state(self.root, task, {"repos": {"primary": {"sha": "2" * 40}}},
                         expected_state_revision=1, expected_state_sha=sha256_bytes(path.read_bytes()))
 
+    def test_active_terminal_transition_requires_active_pointer_cas(self) -> None:
+        task = "TASK-20261203-ACTIVE-COMPLETE"
+        initialize_state_if_absent(self.root, task, sample_state(task))
+        state_path = self.root / "handoffs" / task / "state.json"
+        with self.assertRaises(HandoffValidationError):
+            patch_state(self.root, task, {"task_status": "COMPLETED"},
+                        expected_state_revision=1, expected_state_sha=sha256_bytes(state_path.read_bytes()))
+        updated, _ = patch_state(
+            self.root, task, {"task_status": "COMPLETED"},
+            expected_state_revision=1, expected_state_sha=sha256_bytes(state_path.read_bytes()),
+            expected_active_task_id=task, new_active_task_id=None,
+        )
+        self.assertEqual("COMPLETED", updated["task_status"])
+        pointer = json.loads((self.root / "handoffs" / "ACTIVE_TASK.json").read_text())
+        self.assertIsNone(pointer["active_task_id"])
+
     def test_atomic_replace_failure_keeps_original(self) -> None:
         target = self.root / "atomic.json"
         atomic_write_json(target, {"old": True})

@@ -290,6 +290,10 @@ def patch_state(
             current_id = pointer.get("active_task_id")
             if current_id != expected_active_task_id:
                 raise HandoffConflictError(f"ACTIVE_TASK conflict: expected {expected_active_task_id!r}, found {current_id!r}")
+        elif patch.get("task_status") in {"COMPLETED", "CANCELLED"}:
+            pointer = _read_active_pointer(active_path)
+            if pointer.get("active_task_id") == task_id:
+                raise HandoffValidationError("Completing the active task requires an explicit ACTIVE_TASK CAS clear or switch")
 
         updated = _deep_merge(state, patch)
         if new_active_task_id is not ...:
