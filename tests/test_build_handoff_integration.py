@@ -36,6 +36,18 @@ class BuildHandoffIntegrationTests(unittest.TestCase):
             check=True, capture_output=True, text=True,
         )
 
+    def test_secret_in_tracked_diff_blocks_evidence_creation(self) -> None:
+        fake_token = "ghp_" + ("A" * 40)
+        (self.repo / "README.md").write_text("api_key = \"" + ("B" * 28) + "\"\n" + fake_token + "\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--project-root", str(self.repo), "--task-id", "TASK-20261203-SECRET"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Diff blocked", result.stderr)
+        self.assertNotIn(fake_token, result.stderr)
+        self.assertFalse((self.repo / "handoffs" / "TASK-20261203-SECRET" / "state.json").exists())
+
     def test_refresh_does_not_rebuild_state_or_steal_active_pointer(self) -> None:
         first, second = "TASK-20261203-FIRST", "TASK-20261203-SECOND"
         self.build(first, "--last-model-id", "requested-neon-profile")
