@@ -1,209 +1,616 @@
 # AI 自动化研发流程需求文档（PRD / SRS）
 
-> **文档定位**：基于 `ai-software-workbench` 既有基线，追加一套“**双轨并行、去中间人工门禁、兼容双端与单端拓扑、纯流程降 Token + 生产级模型不降智**”的全流程自动化研发链路需求规格说明书。  
-> **适用范围**：通用底座 `lksharing0208/ai-software-workbench`；首批接入试点 `lksharing0208/ai-financial-investment-assistant`（金融五仓）与 `lksharing0208/ai-recruitment-assistent`（AI 职达四域）。  
-> **基准基线**：`ai-software-workbench@main`（含 `handoffs/` 协议 v1.1.0、18 个通用 Skills、`.codex/agents/*.toml`、`docs/多模型路由与成本控制规范.md`、`docs/多引擎多终端自动化研发实施计划.md`、`docs/Codex-AGY 双终端全流程自动化研发演进方案.md`）。  
+> **文档定位**：AI Software Workbench 全自动研发流程的需求与验收基线，统一三种研发模式、三种执行拓扑、Token 优化、模型路由、质量门禁与安全交付。
+> **适用范围**：`lksharing0208/ai-software-workbench`；首批接入项目以各项目 Adapter 和冻结的业务 Specs 为准。
+> **本次评审基线**：`ai-software-workbench@main` / `4d2fa2a9b4bb547a6b57cfa63df6c4b54434e4d0`。
+> **关联规范**：
+> - [多模型路由与成本控制规范](多模型路由与成本控制规范.md)：模型池、思考等级、风险路由和独立 Review 的唯一策略来源。
+> - [多引擎多终端自动化研发执行架构方案](多引擎多终端自动化研发执行架构方案.md)：执行拓扑、终端组织和统一命令入口。
+> - [多引擎多终端自动化研发实施计划](多引擎多终端自动化研发实施计划.md)：阶段、依赖和实施验收顺序。
+> - [Codex-AGY 双终端全流程自动化研发演进方案](Codex-AGY%20双终端全流程自动化研发演进方案.md)：状态安全、权限、隔离、证据与恢复约束。
 > **更新日期**：2026-12-03
+> **文档状态**：已完成静态独立评审及设计修订；不代表 Runtime 已实现或已通过运行验证。
 
 ---
 
-## 一、 需求背景与建设目标
+## 一、评审结论与设计目标
 
-### 1. 现状痛点
-1. **跨端接力人工负担重**：当前“开发 → 打包证据 → 切终端启动评审 → 粘贴打回修复”仍需人工手动切换窗口与粘贴提示词，打断研发心流。
-2. **中间人工门禁过多**：常规功能的方案确认、细节歧义、单测修复与代码评审均需人工介入拍板，导致人类被迫陷入过程微操，而非聚焦产品功能与交付效果。
-3. **无效 Token 浪费严重**：80% 的 Token 消耗并非来自模型本身太强，而是来自“长对话 $O(N^2)$ 上下文滚雪球 + 盲扫代码库 + 碎步调用反复重传 + 带编译/单测报错进评审 + 同错空转”。
-4. **模型身份取证缺失**：人工手填模型名无法证明异构独立性（如 `state.json` 中 `identity_verified: false` 导致独立签署门禁阻塞）。
+### 1.1 独立评审结论
 
-### 2. 建设目标
-在不破坏现有 **“网页端 + 人工门禁 + 客户端”** 工作流的前提下，复用现有 Skills、角色定义与交接协议，追加一套完整的 **全自动研发链路（Auto Track）**：
-* **人类只做首尾两件事**：起点梳理并输入功能需求（`/plan` / `/goal`），终点审阅交付成果并提出改进想法（`/refine`）。
-* **兼容双终端与单终端拓扑**：同一套 `wb` 确定性编排内核原生支持 **双端协同（`CODEX_ANTIGRAVITY`）** 以及 **单端独立运行（`ANTIGRAVITY_ONLY` / `CODEX_ONLY`）**。
-* **不限额、不降智、纯流程压降 Token**：**不做硬性额度消耗限制，不强制降低模型思考等级或切换低能力模型**；严格按生产级代码质量要求为各阶段匹配最合适的强模型，依靠“0 Token 静态预索引 + 按阶段物理重置会话 + 高内聚任务合包 + 0 Token 前置门禁 + 增量 Diff 盲审”压低总 Token 消耗并确保一次高质量收敛。
-* **安全可控、零侵入**：通过独立特性分支与沙箱白名单兜底安全，不修改既有手工流程，不侵入业务源码。
+**结论：原设计方向可行，但原稿不宜直接进入无人值守 Runtime 实施；按本次修订后的约束有条件可行。**
 
----
+Gemini Neon 网页端提出的核心方向成立：优先通过上下文工程、确定性脚本、阶段化交接、任务合并和增量审查减少无效模型调用，而不是为了节省 Token 直接降低核心研发模型的能力或思考等级。
 
-## 二、 双轨并行原则与多拓扑生产级模型矩阵
+但“Token 消耗下降”与“工程质量不下降”不是天然等价关系。必须同时建立：
+1. 可复核的真实用量基线；
+2. 与任务风险相匹配的模型路由；
+3. 不丢失必要事实的上下文压缩；
+4. 与作者隔离的独立 Review；
+5. 不可绕过的确定性验证和人工授权；
+6. 同等任务、同等质量条件下的对照验收。
 
-### 1. 双轨共存设计
-| 对比维度 | Track A：既有基线（完全保留，零改动） | Track B：新增全自动链路（复用追加） |
-| :--- | :--- | :--- |
-| **适用场景** | 强合规/生产变更/需人工逐棒把关的任务 | 日常功能研发、原型验证、重构、缺陷批量修复 |
-| **人类参与点** | 需求、设计、代码、合并各阶段人工门禁 | **仅首尾两端**：梳理功能 + 针对交付提改进意见 |
-| **中间确认与评审** | `skills/human-gate` 暂停等人 | **高阶 AI 仲裁官**（`Astra Extra High` / `Carbon High`）自动评审拍板 |
-| **复用资产** | 原始事实源（`skills/`、`.codex/agents/`、`verticals/`、`build_handoff.py`） | 只读复用同一套资产，仅新增 `runtime/auto/` 与 `.codex/prompts/` |
-| **状态与分支隔离** | 沿用现有 `handoffs/` 与分支规则 | 强制独立分支 `auto/<TASK_ID>`（或 detached worktree）；`state.json` 标记 `execution_track: "FULL_AUTO"` |
+### 1.2 核心目标
 
-### 2. 三拓扑生产级模型选型矩阵（按职责选最合适，不强制降配）
+- 保留既有手工研发与网页端/客户端接力流程。
+- 支持双引擎、单引擎，以及单终端、多终端执行。
+- 优先消除重复读取、重复提示、无效模型调用和无效重试。
+- 依据任务复杂度、风险和产物职责选择模型，不因 Token 预算压力自动降档。
+- 通过真实测试、独立 Review、证据和授权控制交付质量。
+- 自动化只在用户预先授权的范围内运行；高风险操作继续保留人工门禁。
+- 不创建新分支；隔离实施使用冻结 SHA 对应的 detached worktree，最终按授权提交 main。
+- 不执行 CI/CD，不自动部署，不自动执行生产操作。
 
-| 研发阶段 | 生产级职责要求 | 双端协同（`CODEX_ANTIGRAVITY`） | 纯 AGY 单端（`ANTIGRAVITY_ONLY`） | 纯 Codex 单端（`CODEX_ONLY`） |
-| :--- | :--- | :--- | :--- | :--- |
-| **需求拆解与架构设计** | 准确识别边界、契约、事务与并发风险 | Codex `Astra` (`High` / 复杂架构 `Extra High`) | AGY `Neon` (`High`) / 复杂架构 `Carbon` (`High`) | Codex `Astra` (`High` / `Extra High`) |
-| **独立设计盲审** | 静态挑出接口冲突、遗漏边界与不可落地项 | AGY `Carbon` (`High`, `--mode=plan`) | AGY `Carbon` (`High`, `--mode=plan`) | 隔离 `codex exec` `Astra` (`High`) |
-| **核心业务与高难编码** | 生产级健壮性、零幻觉、严格遵循项目规范 | AGY `Neon` (`High`) / 疑难攻坚 `Carbon` (`High`) | AGY `Neon` (`High`) / `Carbon` (`High`) | Codex `Astra` (`High`) |
-| **多文件联动实现** | 跨模块接口/实现/单测协同落地 | AGY `Orchestrator` (`High + Medium`) | AGY `Orchestrator` (`High + Medium`) | Codex `Astra` (`High`) |
-| **标准单测 / 局部微调** | 模式清晰、确定性高、追求响应速度 | AGY `Hydrogen` (`Medium`) | AGY `Hydrogen` (`Medium`) | Codex `Astra` (`Medium`) |
-| **独立代码盲审与仲裁** | 零偏见红队审查真实 Diff，拦截 P0/P1 缺陷 | 隔离 `codex exec` `Astra` (`High` / 核心 `Extra High`) | 隔离 `agy -p` `Carbon` (`High`, `--mode=plan`) | 隔离 `codex exec` `Astra` (`High` / `Extra High`) |
-| **交付简报汇总** | 基于真实 Diff 与日志做结构化摘要 | AGY `Hydrogen` (`Medium`) 或 Codex `Sol/Astra` (`Medium`) | AGY `Hydrogen` (`Medium`) | Codex `Astra` (`Medium`) |
+### 1.3 “不降智”的准确含义
 
----
+“不降智”不是所有任务都必须使用最高档模型，也不是禁止使用 Hydrogen 等轻量 Profile。
 
-## 三、 需求总览清单
+正确含义是：
 
-| 需求编号 | 类别 | 需求名称 | 优先级 | 核心目标 |
-| :--- | :--- | :--- | :--- | :--- |
-| **FR-01** | 功能 | 极简人类交互指令体系（`/plan`、`/goal`、`/refine` 及 `wb` 包装器） | P0 | 将人类操作收敛为起点提需求、终点提改进 3 条指令 |
-| **FR-02** | 功能 | 角色化任务拆解、多拓扑适配与高内聚合包（`auto-plan.json`） | P0 | 支持双端/单端拓扑，将同模块契约+实现+单测合包为最小清晰任务卡 |
-| **FR-03** | 功能 | 0 Token 确定性状态机监控内核与按阶段会话隔离 | P0 | 每阶段拉起全新无历史进程，消除长对话 $O(N^2)$ 上下文膨胀 |
-| **FR-04** | 功能 | 0 Token 静态预索引与 CLI 防假成功执行层 | P0 | 消灭模型盲扫仓库；动态解析模型 slug 并拦截 Windows 权限软拒绝 |
-| **FR-05** | 功能 | 0 Token 确定性质量门禁与同错一步到位根因升级 | P0 | 编译/Lint/单测全绿才进盲审；同错 2 次立即切高阶根因诊断，不空转 |
-| **FR-06** | 功能 | 去人工门禁的高阶 AI 仲裁官（`arbiter.py`） | P0 | 用高思考强模型替代中间人工确认与歧义拍板，并全量留痕 `auto-decisions.md` |
-| **FR-07** | 功能 | 物理隔离的 Pointer-First 增量 Diff 独立盲审 | P0 | 全新无状态进程只审增量 Diff 与上轮 Findings，强制输出严格裁决 JSON |
-| **FR-08** | 功能 | 极简交付简报与多仓无侵入接入 | P1 | 输出人类一眼可读的交付简报；支持金融五仓与 AI 职达四域配置接入 |
-| **NFR-01** | 非功能 | 沙箱与分支绝对安全红线 | P0 | 强制 `auto/<TASK_ID>` 分支，硬拦截 `main` 合并、生产 DDL 与实盘操作 |
-| **NFR-02** | 非功能 | 模型身份自动取证与审计闭环 | P0 | 自动回填真实 `runtime_model_id` 与 `identity_verified: true` |
-| **NFR-03** | 非功能 | 纯流程 Token 压降与防死循环保护（不做强制降智限流） | P0 | 通过 6 大上下文工程杠杆降耗，绝不以强制降档/换弱模型牺牲生产代码质量 |
-| **NFR-04** | 非功能 | 既有基线兼容与 LangGraph 平滑演进 | P1 | 零破坏 Track A；`cli_bridge.py` 等模块可无缝迁入后续 LangGraph 节点 |
+1. 模型能力由任务复杂度、风险、推理要求和独立 Review 规则决定。
+2. 低风险、边界清楚、可确定性验证的任务，可以使用现有路由规范允许的轻量 Profile。
+3. 核心业务、复杂架构、跨模块故障和高风险审查，必须保留对应的高能力模型和思考等级。
+4. 不得因 Token 消耗、额度接近阈值或执行时间过长，静默降低模型能力、思考等级、Review 强度或测试范围。
+5. 模型或能力不可用时，只能采用既有规范明确允许的替代路由；没有合格替代项时暂停，不得静默降级。
 
 ---
 
-## 四、 功能需求详解
+## 二、当前项目基线与已知问题
 
-### FR-01：极简人类交互指令体系
-在 `ai-software-workbench/.codex/prompts/` 下新增 3 条独立快捷指令（并由 `wb plan / wb goal / wb refine / wb resume` 提供跨 CLI 统一入口），不覆盖既有指令：
-1. **`/plan <功能描述>`（可选前置梳理）**：
-   * 先由 0 Token 静态预索引脚本扫描基线 SHA 与代码结构，再触发主控角色输出功能拆解、涉及文件白名单及预期效果，生成 `handoffs/<TASK_ID>/auto-plan.json`。
-2. **`/goal <功能描述 | TASK_ID>`（一键全自动闭环）**：
-   * 若传入自然语言功能描述，自动完成拆解并直接启动全自动执行；若传入已有 `TASK_ID`，直接加载 `auto-plan.json` 启动。全程零人工微操，直至产出《交付与审阅简报》。
-3. **`/refine <TASK_ID> "<改进想法>"`（交付后增量迭代）**：
-   * 承接针对交付成果提出的自然语言反馈（调整交互、补充字段、推翻某条 AI 自主决策），在原 `auto/<TASK_ID>` 分支上增量拆解、修改、重跑门禁与增量盲审并输出新版简报。
+### 2.1 已核验的现有资产
 
-### FR-02：角色化任务拆解、多拓扑适配与高内聚合包
-* 新增 `templates/auto-plan.schema.json` 与 `config/workflow-optimization.yaml`，支持根据当前环境自动选用 `CODEX_ANTIGRAVITY`、`ANTIGRAVITY_ONLY` 或 `CODEX_ONLY` 拓扑。
-* **高内聚任务合包原则**：在 `task_decomposer.py` 中按模块边界合并琐碎步骤——同一子仓、同一文件白名单内的“契约 + 实现 + 对应单元测试”合并为**单次清晰任务卡**交由主力模型一次成型，避免拆成多次碎调用重复灌入系统提示词与规范。跨仓任务仅按依赖边界拆分（如 `mcp → backend → front`）。
+本次核验的 main HEAD 与指定提交一致。当前工作台已经具备以下基础：
 
-### FR-03：0 Token 确定性状态机监控内核与按阶段会话隔离
-* 新增 `runtime/auto/runner.py`，主链路：`PRE_INDEX → INIT_BRANCH → DESIGN → DESIGN_REVIEW → IMPLEMENT → DETERMINISTIC_GATE → BUILD_HANDOFF → CODE_BLIND_REVIEW → DELIVERY`。
-* **按阶段物理重置会话**：每个阶段均拉起全新无历史上下文的独立 CLI 进程，只喂入“角色规范指针 + 阶段目标 + 上游精简产物（`context-index.md` / `diff.patch`）”，彻底打破长对话 $O(N^2)$ 上下文膨胀。
-* **租约与白名单守卫**：自动领取/释放 `writer_lease`；每轮研发结束比对 `git diff --name-only` 与 `file_whitelist`，越界立即拦截。
+| 资产 | 当前事实 | 本次设计约束 |
+|---|---|---|
+| `AGENTS.md` | 已有统一入口、领域分层、权限和接力要求 | 继续作为仓库统一入口 |
+| `skills/ai-rd-workflow` | 已有唯一主控、研发模式、阶段流程、风险与门禁 | 继续作为唯一全流程协调 Skill |
+| `skills/intent-router` | 已有主 Skill 路由和渐进加载规则 | 继续复用，不新增重复 Router |
+| `skills/` | 已有 18 个通用研发 Skills | 按阶段和任务需要加载，不全量注入 |
+| `.codex/agents/` | 已有 explorer、architect、implementer、tester、reviewer | 先验证运行时是否真实加载，不以文件存在代替生效证据 |
+| `clients/codex`、`clients/antigravity` | 已有客户端接力说明 | 通过 Adapter 增量扩展 |
+| `docs/多模型路由与成本控制规范.md` | 已有 HYBRID / GPT_FULL / GEMINI_FULL、L1–L3 路由和独立评审配对 | 作为模型策略唯一事实源 |
+| `scripts/build_handoff.py` | 已有仓库快照、Diff、state 和证据包生成 | 必须先完成状态安全整改 |
+| `templates/handoff-state.schema.json` | 当前固定为 schema_version 1.1.0 | 保留旧 Schema，升级走独立 Schema 和迁移器 |
+| `scripts/validate_skills.py` | 已有 Skills 元数据校验 | 作为工作台自身适用的确定性校验 |
+| `scripts/package_clients.py` | 已有客户端打包脚本 | 保留现有职责，不作为 Runtime 调度器 |
 
-### FR-04：0 Token 静态预索引与 CLI 防假成功执行层
-* **0 Token 静态预索引**：在规划与编码前，由本地 Python 脚本先生成目录树、`git status`、POM/`package.json` 依赖摘要及 `rg`/AST 命中的类与接口行号索引，写入 `handoffs/<TASK_ID>/context-index.md`，消除模型盲扫仓库（单次勘探上下文可压降 50%–70%）。
-* **CLI 适配与防假成功**（`runtime/tools/cli_bridge.py`）：
-  * 启动时执行 `agy models` 动态建立真实 slug 映射表，不硬编码易失效模型名。
-  * 显式传入 `--output-format json` 与 `--print-timeout 15m~20m`（父进程超时 = `print-timeout + 60s`）。
-  * 强制检查 `stderr` 权限软拒绝信号与真实 `git diff` 非空，杜绝 Windows 下“退出码 0 但未干活”的假成功。
+### 2.2 当前尚未实现的能力
 
-### FR-05：0 Token 确定性质量门禁与同错一步到位根因升级
-* **100% 前置拦截**：每次编码完成后，必须先在本地执行项目配置的确定性门禁（`pytest`、`npm run typecheck && npm run build`、`mvn test`、`validate_skills.py` + 敏感信息扫描）。未全绿前**绝不唤醒评审模型**。
-* **报错日志噪声剥离**：失败时由脚本仅提取失败用例名与根因堆栈**前后 30 行**，不向模型灌入数千行构建日志。
-* **同错一步到位根因升级**：对报错堆栈做归一化哈希存入 `last_error_signature`。首次失败由原实施模型定向修复；连续 2 次相同错误签名立即中断无效重试，直接交由高阶旗舰模型（双端切 `Astra Extra High` / `Carbon High`；单端切最高档只读根因诊断模式）一次性定位根因并给出精确修法，再落盘验证（总修复上限 3 轮）。
+截至本次基线核验，仓库中尚未发现以下完整实现：
 
-### FR-06：去人工门禁的高阶 AI 仲裁官
-* 新增 `runtime/auto/arbiter.py`，全面接管中间人工门禁：
-  1. **计划/方案自动签发**：由异构强模型（或隔离高思考进程）审阅方案，无 P0 冲突即自动签发 `AUTO_APPROVED`。
-  2. **需求/技术歧义自动拍板**：遇未明确细则时不暂停等人，调用 `Astra Extra High` / `Carbon High` 依据仓库 Specs 与现有代码惯例按最稳健生产方案拍板。
-  3. **决策全量透明留痕**：所有自主拍板强制写入 `handoffs/<TASK_ID>/auto-decisions.md`（争议点、备选方案、AI 选择与理由），并在交付简报置顶展示，支持后续通过 `/refine` 一键修正。
+- `runtime/` 自动化执行内核；
+- `config/` 下统一的自动化策略配置；
+- 计划任务 Schema、模型能力探测和 CLI Adapter；
+- 状态 CAS、可靠 Writer Lease、进程树监管和自动恢复；
+- 自动化 Runtime 的单元测试、集成测试和故障注入测试。
 
-### FR-07：物理隔离的 Pointer-First 增量 Diff 独立盲审
-* 确定性门禁全绿后，自动调用 `scripts/build_handoff.py` 生成只含真实变更 hunk 的 `diff.patch` 与 `evidence-bundle.md`。
-* 强制拉起全新无历史子进程执行盲审，仅喂入 `diff.patch` + 冻结契约指针 + 测试退出码，按需局部读取关联调用链，不灌全量源码。
-* **增量复审机制**：首轮打回修复后的 Round 2 复审**仅审增量修复 Diff + 上轮 P0/P1 Findings 对照表**，不重复通读首轮已通过部分。
-* 新增 `templates/review-verdict.schema.json`，强制输出严格 JSON（`verdict: PASS | REVISE | BLOCKED`、`p0_count`、`p1_count`、`findings[]`）；存在任意 P0 或 P1 均不允许放行。
+因此，本文所有 Runtime、路由和自动化能力均属于待实施设计，不能写成已实现、已运行或已验证。
 
-### FR-08：极简交付简报与多仓无侵入接入
-* **面向人类的《交付与审阅简报》**（`runtime/auto/delivery_brief.py`）：每次 `/goal` 或 `/refine` 跑完，在终端和 `handoffs/<TASK_ID>/delivery-brief.md` 输出不超过 1 屏的精简报告，固定包含 4 块：
-  1. **实现了什么**（按功能点列出变更、涉及仓库与 Commit SHA）；
-  2. **验证与盲审结论**（确定性校验命令与退出码、独立盲审模型 ID 与最终 `PASS` 记录）；
-  3. **AI 自主拍板清单**（摘要列出 `auto-decisions.md` 中 AI 替你做的决定）；
-  4. **下一步操作提示**（满意如何合并 `auto/<TASK_ID>`；不满意直接复制 `/refine <TASK_ID> "..."`）。
-* **业务项目无侵入接入**：业务仓仅需在根目录放置轻量化 `auto-track.config.json`：
-  * **`ai-financial-investment-assistant`（金融五仓）**：声明 `primary`/`backend`/`front`/`mcp`/`specs` 路径与各仓 0 Token 门禁命令，锁定仅允许操作内存/测试库。
-  * **`ai-recruitment-assistent`（AI 职达四域）**：声明 `kunlun`/`kunlun-tenant`/`pangu-crm-mgt`/`zhuanxu` 路径与 Maven 校验命令，自动挂载四域隔离规范与 AI 调用链稳定性红线。
+### 2.3 当前代码基线仍存在的 P0 风险
+
+静态核对 `scripts/build_handoff.py` 发现：
+
+1. 脚本会重新构造整个 state，默认重置 `writer_lease`、`authorization`、`review_policy`、`retry_control` 和 `state_revision`。
+2. 任务目录存在时仍可能覆盖已有 `state.json`，没有完整的 create/update 语义隔离。
+3. `ACTIVE_TASK.json` 会根据本次参数直接重写，缺少 CAS 和活动任务冲突保护。
+4. `--last-identity-verified`、`--next-identity-verified` 可以通过普通命令参数设置身份核验状态，不能作为可信身份取证。
+5. 现有路径过滤和日志正则脱敏不能证明全部 staged、unstaged、untracked Diff 与证据内容已完成内容级敏感信息扫描。
+
+这些是现有代码问题，不是本次文档修订已经关闭的问题。必须先按既有独立 Review 报告和实施计划完成 P0 状态与安全整改，才能开放无人值守写入。
 
 ---
 
-## 五、 非功能需求与核心配置基线
+## 三、对 Neon 原设计的评审 Findings
 
-### NFR-01：沙箱与分支绝对安全红线
-1. **分支隔离**：严禁直接写入 `main` / `master`，严禁自动合并主分支，严禁 `git push --force`。所有自动提交严格限定在 `auto/<TASK_ID>` 特性分支或 detached worktree。
-2. **环境与数据隔离**：严禁连接生产数据库、严禁执行生产 DDL 迁移、严禁触发 CI/CD 生产发布或实盘交易下单接口。
-3. **本地最小权限白名单**：通过 `clients/antigravity/settings.example.json` 配置 `~/.gemini/antigravity-cli/settings.json`，仅放行授权仓库目录的读写与编译测试命令，拦截破坏性删除与越权访问。
+| ID | 级别 | 原设计问题 | 修订要求 |
+|---|---|---|---|
+| F01 | P1 | 将 80% Token 浪费作为既定事实，缺少运行数据 | 删除未经测量的比例，建立真实用量基线 |
+| F02 | P1 | 将预索引描述为全流程 0 Token | 改为“零模型调用的本地预处理”，区分模型输入 Token |
+| F03 | P1 | 每阶段物理重启可能丢失必要上下文 | 引入结构化 Context Manifest 和版本化产物引用 |
+| F04 | P1 | 为减少调用而固定合并任务 | 按依赖、内聚度、风险和上下文规模决定合包 |
+| F05 | P1 | 复审仅输入最新修复 Diff | 同时核对累计 Diff、历史 Findings 和受影响上下文 |
+| F06 | P0 | 单引擎同模型换会话可能被误判为独立 Review | 按真实作者集合排除 Reviewer；身份不独立则 BLOCKED |
+| F07 | P0 | AI 仲裁可能替代需求澄清和高风险人工授权 | 只允许处理低风险、可逆、无业务语义变化的细节 |
+| F08 | P0 | “人类只做首尾”与现有 human-gate 冲突 | 按风险等级和操作授权决定人工参与 |
+| F09 | P1 | 新模型矩阵与既有路由规范重复且有冲突 | 删除重复路由事实，引用现有模型路由规范 |
+| F10 | P1 | `auto/<TASK_ID>` 命名分支与 main-only 约定冲突 | 使用 detached worktree，不创建命名分支 |
+| F11 | P0 | 请求 Profile、模型列表和实际运行身份混淆 | 增加 requested/resolved identity 与可信证据校验 |
+| F12 | P1 | CLI 模式、超时和沙箱能力被写成固定可用 | 启动时探测版本、平台、账号、参数和实际执行模式 |
 
-### NFR-02：模型身份自动取证与审计闭环
-* 升级 `scripts/build_handoff.py` 支持接收真实 CLI 采集的 `runtime_model_id`、`thinking`、`verified_at` 与 `identity_evidence_sha256`，自动写入 `state.json` 并将 `identity_verified` 置为 `true`。
-
-### NFR-03：纯流程 Token 压降与防死循环保护（不做强制降智限流）
-* **不设硬性额度节流阀，不强制降低模型思考等级或切换弱模型**，确保核心代码、架构与盲审始终维持生产级模型水准。
-* 通过 **6 大纯工程杠杆** 降低单任务总 Token：0 Token 静态预索引、按阶段物理重置会话、高内聚模块合包、100% 确定性门禁前置 + 30 行堆栈截断、Pointer-First 增量 Diff 复审、同错 2 次即切根因诊断（单阶段修复上限 3 轮）。
-
-### NFR-04：既有基线兼容与 LangGraph 长期演进
-* 严禁修改 Track A 现有的 `skills/` 触发逻辑、`handoffs/ACTIVE_TASK.json` 指针契约与手工接力流程。
-* `runtime/config.py`、`runtime/tools/cli_bridge.py` 与 `runtime/auto/arbiter.py` 保持无状态模块化设计，后续可直接作为 Node 挂载至 `docs/基于 LangGraph 的 AI 研发助手演进方案.md` 的 `SDLCOrchestratorGraph`。
-
-### 核心配置基线（`config/workflow-optimization.yaml`）
-
-```yaml
-workflow_optimization:
-  # 1. 上下文与 Token 压降策略（0 Token 前置，不降智）
-  context_engineering:
-    enable_static_pre_index: true         # 启动前自动跑目录树 + rg/AST 预索引
-    pointer_first_handoff: true           # 阶段间只传路径指针与 Diff，不传聊天历史
-    isolated_session_per_stage: true      # 每阶段独立新进程，消除长对话 O(N^2) 膨胀
-    bundle_cohesive_module_tasks: true    # 同模块契约+实现+单测合包单次执行
-    max_error_stack_context_lines: 30     # 门禁报错仅截取根因前后 30 行
-    incremental_rereview_only: true       # 复审仅喂入增量修复 Diff 与上轮 Findings
-
-  # 2. 生产级质量门禁与收敛控制
-  quality_gates:
-    require_deterministic_pass_before_review: true
-    enforce_file_whitelist: true
-    detect_cli_soft_denial: true          # 拦截 Windows 退出码 0 但权限软拒绝
-    require_verified_model_identity: true
-    block_on_p0_or_p1: true
-    duplicate_error_escalation_threshold: 2   # 同错 2 次立即切根因诊断，不空转
-    max_fix_loops: 3
-    forbid_auto_merge_main: true
-
-  # 3. 生产级模型分配（按职责匹配，不强制降档）
-  role_profiles:
-    CODEX_ANTIGRAVITY:
-      architect:       { engine: codex, profile: Astra,        effort: high }
-      design_review:   { engine: agy,   profile: Carbon,       effort: high, mode: plan }
-      core_impl:       { engine: agy,   profile: Neon,         effort: high, mode: accept-edits }
-      multi_file_impl: { engine: agy,   profile: Orchestrator, effort: high, mode: accept-edits }
-      hard_impl:       { engine: agy,   profile: Carbon,       effort: high, mode: accept-edits }
-      standard_test:   { engine: agy,   profile: Hydrogen,     effort: medium, mode: accept-edits }
-      code_review:     { engine: codex, profile: Astra,        effort: high }
-      arbiter:         { engine: codex, profile: Astra,        effort: extra_high }
-    ANTIGRAVITY_ONLY:
-      architect:       { engine: agy,   profile: Neon,         effort: high, mode: plan }
-      design_review:   { engine: agy,   profile: Carbon,       effort: high, mode: plan }
-      core_impl:       { engine: agy,   profile: Neon,         effort: high, mode: accept-edits }
-      multi_file_impl: { engine: agy,   profile: Orchestrator, effort: high, mode: accept-edits }
-      hard_impl:       { engine: agy,   profile: Carbon,       effort: high, mode: accept-edits }
-      standard_test:   { engine: agy,   profile: Hydrogen,     effort: medium, mode: accept-edits }
-      code_review:     { engine: agy,   profile: Carbon,       effort: high, mode: plan }
-      arbiter:         { engine: agy,   profile: Carbon,       effort: high, mode: plan }
-    CODEX_ONLY:
-      architect:       { engine: codex, profile: Astra,        effort: high }
-      design_review:   { engine: codex, profile: Astra,        effort: high }
-      core_impl:       { engine: codex, profile: Astra,        effort: high }
-      standard_test:   { engine: codex, profile: Astra,        effort: medium }
-      code_review:     { engine: codex, profile: Astra,        effort: high }
-      arbiter:         { engine: codex, profile: Astra,        effort: extra_high }
-```
+级别说明：P0 表示无人值守写入前必须关闭；P1 表示对应功能启用前必须关闭。文档修订不等于代码层 Findings 已关闭。
 
 ---
 
-## 六、 验收标准矩阵
+## 四、统一架构边界与配置维度
 
-| 验收维度 | 具体验收场景 | 通过标准 |
-| :--- | :--- | :--- |
-| **双轨与三拓扑验收** | 分别在 `CODEX_ANTIGRAVITY`、`ANTIGRAVITY_ONLY`、`CODEX_ONLY` 下运行全自动任务 | 三拓扑均可闭环交付；`main` 分支零变动；Track A 既有规范与 `validate_skills.py` 100% 通过 |
-| **纯流程降 Token 验收** | 对比“长对话直连”与“预索引 + 分阶段隔离 + 高内聚合包 + 增量复审” | 相同功能交付下，无模型盲扫与无效重传，复审仅消费增量 Diff，质量不降级 |
-| **去人工门禁仲裁** | 故意给出包含 1 处细节歧义的需求 | 流程不暂停，由高阶仲裁官自主拍板并清晰记录在 `auto-decisions.md` 与交付简报中 |
-| **增量反馈闭环** | 针对交付结果输入 `/refine <TASK_ID> "<2点修改意见>"` | 在原 `auto/<TASK_ID>` 分支增量修改、重跑单测与增量盲审，并产出新版简报 |
-| **异常与安全护栏** | (1) 模拟 Windows `agy` 权限软拒绝；(2) 制造连续 2 次相同单测报错；(3) 尝试改动白名单外文件 | (1) 准确拦截不误报成功；(2) 立即触发高阶根因诊断不空转；(3) 越界文件被拦截阻断 |
-| **审计可核验性** | 检查任务结束后的 `handoffs/<TASK_ID>/state.json` | 完整记录真实 `runtime_model_id`、`identity_verified: true` 及各仓 40 位 SHA |
+### 4.1 研发模式、执行拓扑、终端组织必须分开
+
+| 维度 | 字段 | 取值 | 职责 |
+|---|---|---|---|
+| 研发模式 | `workflow_mode`，兼容现有 state 的 `mode` | `HYBRID` / `GPT_FULL` / `GEMINI_FULL` | 决定模型生态与独立评审规则 |
+| 执行引擎 | `execution_topology` | `CODEX_ANTIGRAVITY` / `CODEX_ONLY` / `ANTIGRAVITY_ONLY` | 决定 Runtime 可调用哪些 CLI |
+| 终端组织 | `terminal_layout` | `SINGLE_TERMINAL` / `MULTI_TERMINAL` | 决定任务串行或多 Worker 接力 |
+| 复杂度 | `complexity` | `S0`–`S3` | 决定任务拆分和推理深度 |
+| 风险 | `risk_level` | `L1`–`L4` | 决定授权、验证、Review 和人工门禁 |
+
+不得把执行引擎写入现有 `mode` 字段，也不得把终端数量当成模型生态模式。
+
+### 4.2 三种执行拓扑
+
+| 拓扑 | 能力范围 | 约束 |
+|---|---|---|
+| `CODEX_ANTIGRAVITY` | Codex 与 AGY 按角色分工，可交叉 Review | 记录每个产物的真实作者；Reviewer 必须排除所有作者 |
+| `ANTIGRAVITY_ONLY` | 使用 Gemini/AGY 模型池完成任务 | 按 Neon、Carbon、Hydrogen 等不同 Profile 配对；必须核验实际模型 ID 不重叠 |
+| `CODEX_ONLY` | 使用 Codex 执行工程流程 | 若只能使用同一个实际模型，不能宣称独立 Review；须调用已批准的不同模型评审者，否则 BLOCKED 或转人工门禁 |
+
+同一拓扑可以运行在单终端或多终端。多终端只是执行组织方式，不代表自动获得更多模型能力或独立性。
+
+### 4.3 统一命令入口
+
+- `wb plan`：只读取真实基线，生成计划，不修改业务源码。
+- `wb goal`：执行已冻结且已授权的计划。
+- `wb refine`：对已交付任务创建增量修改计划。
+- `wb resume`：核验基线、状态、授权和租约后恢复任务。
+- `wb status`：展示任务阶段、门禁、仓库和下一步动作。
+
+`/plan`、`/goal`、`/refine` 仅作为客户端支持时的快捷映射，不假设所有 CLI 原生支持同样的 Slash Command。
+
+---
+
+## 五、生产级模型路由与不降智规则
+
+### 5.1 模型路由单一事实源
+
+`docs/多模型路由与成本控制规范.md` 是模型职责、思考档位、研发模式、风险路由和独立评审配对的唯一事实源。
+
+本文件不另建一套平行的 `role_profiles`，Runtime 只负责：
+
+1. 读取既有路由配置；
+2. 结合任务复杂度、风险、作者集合和当前 CLI 能力解析路由；
+3. 探测当前可用模型、思考档位和执行参数；
+4. 执行已批准的路由；
+5. 记录请求值、实际身份和使用证据；
+6. 不满足路由或身份要求时阻断，而不是自行降级。
+
+### 5.2 风险与模型选择
+
+| 风险 | 默认路由原则 | 质量要求 |
+|---|---|---|
+| L1 | 可采用既有 GEMINI_FULL 轻量路径；标准任务使用 Hydrogen Medium 等已批准 Profile | 确定性门禁通过；按现有规范执行 Neon 抽检或配对 Review |
+| L2 | 采用既有 Orchestrator / Neon 等适配路径 | 多文件、共享契约和核心逻辑必须使用合格的独立 Reviewer |
+| L3 | 按现有规范采用 HYBRID 或跨模型池高等级 Review | 保留 human-gate；高风险业务决策和操作必须人工授权 |
+| L4 | 由项目 Adapter 和专项授权策略控制 | 默认暂停自动实施；仅允许明确授权的只读分析和证据整理 |
+
+复杂度与风险分开判断。高复杂度任务即使风险较低，也可能需要高能力模型；低复杂度任务若涉及资金、权限、生产数据或不可逆操作，仍须提高风险门禁。
+
+### 5.3 模型身份和 Reviewer 资格
+
+每次模型调用至少区分：
+
+- `requested_profile`：工作台逻辑角色 Profile，例如 Neon、Carbon、Astra。
+- `requested_model_id`：实际传给 CLI/Provider 的模型选择值。
+- `resolved_model_id`：可信运行证据提供的实际解析模型 ID。
+- `provider`、`client`、`cli_version`、`effort`。
+- `session_id`、`run_id`、`started_at`、`completed_at`。
+- `identity_source`、`identity_evidence_sha256`、`identity_verified`。
+
+`agy models` 只能发现可用模型；`--model` 只能表达请求选择。二者均不能单独证明本次运行的真实模型身份。
+
+Reviewer 资格必须按整个产物的作者集合判定：
+
+1. Reviewer 不得参与被审产物的实质性编写。
+2. `Neon` 与 `Carbon` 只有在实际解析模型 ID 不同且身份可核验时，才可按 GEMINI_FULL 既有配对规则评审。
+3. `Orchestrator` 按其实际参与的所有子模型计入作者集合。
+4. 同一模型不同会话或不同进程只提供会话隔离，不构成不同模型身份。
+5. 无法证明 Reviewer 独立性时，标记 BLOCKED；不得输出独立 PASS。
+
+---
+
+## 六、纯流程 Token 优化策略
+
+### 6.1 优化优先级
+
+Token 优化按以下顺序实施：
+
+1. 减少不必要的模型调用；
+2. 减少重复上下文传递；
+3. 提高单次调用的任务内聚度；
+4. 用确定性工具处理可机械验证的事项；
+5. 减少无效修复和重复 Review；
+6. 最后才考虑在既有路由允许范围内调整模型选择。
+
+不得通过缩减必要的业务事实、测试证据、调用链或 Review 范围换取 Token 下降。
+
+### 6.2 本地静态预索引
+
+由确定性脚本生成任务级索引，不调用模型：
+
+- 目录结构、Git 状态、冻结 SHA 和变更文件；
+- 项目构建配置与依赖摘要；
+- 按任务关键词检索到的类、接口、方法、配置和测试路径；
+- 必要的符号引用、调用关系和行号；
+- 索引生成命令、工具版本、生成时间和输入 SHA。
+
+输出为 `context-index.md` 或等价结构化文件。
+
+约束：
+
+- 预索引是导航线索，不是源码事实的替代品。
+- 不能因索引未命中就认定不存在相关实现。
+- 需要判断业务行为时必须读取真实源码、配置和调用链。
+- 只向模型提供与当前阶段相关的索引片段和源码指针。
+- 索引生成不消耗模型 Token，但被注入模型上下文的内容仍然消耗 Token。
+- 不使用未经真实对照测量的“节省 50%–70%”等固定承诺。
+
+### 6.3 结构化上下文与阶段隔离
+
+每个阶段通过 Context Manifest 传递：
+
+- task_id、workflow_mode、execution_topology、terminal_layout；
+- 仓库 URL、冻结 base SHA、当前 observed HEAD；
+- 当前阶段目标、文件白名单、操作授权；
+- 相关 Skills、项目 Adapter、冻结 Specs 和人工裁定；
+- 上游产物路径及 SHA-256；
+- 必须继承的未关闭 Findings、风险和未知项；
+- 本阶段预期产物和验收标准。
+
+会话隔离规则：
+
+1. 设计、设计 Review、实施、代码 Review 和最终验收按职责隔离。
+2. 作者与 Reviewer 必须使用独立进程/会话和只读边界。
+3. 阶段切换时不复制完整聊天历史，只传递已固化的结构化产物。
+4. 同一阶段内连续操作可在上下文仍有效时复用会话，不为每个微小操作机械重启。
+5. 没有可靠交接产物时不得清空旧上下文并继续执行。
+
+### 6.4 高内聚任务合包
+
+允许合包的条件：
+
+- 同一仓库、同一业务模块或同一明确契约边界；
+- 文件范围相容且只有一个主写者；
+- 契约、实现、测试之间具有直接依赖；
+- 单次任务的复杂度和上下文规模仍可控；
+- 失败时可以明确定位和回滚。
+
+以下情况必须拆分：
+
+- 跨仓且存在上游/下游依赖；
+- 同时修改多个独立领域；
+- 高风险操作与普通代码变更混合；
+- 任务上下文过大或验收标准无法清晰表达；
+- 不同任务需要不同授权或不同 Reviewer。
+
+跨仓按契约依赖顺序推进，不为减少调用而把 `mcp → backend → front` 等有依赖关系的任务合并成一个不可验证的大任务。
+
+### 6.5 确定性门禁和错误上下文压缩
+
+- 优先执行项目 Adapter 声明的格式、静态检查、类型检查、单测、构建和安全扫描。
+- 只执行当前项目实际适用且已授权的命令，不在通用 Runtime 中硬编码所有项目的 Maven、npm 或 Python 命令。
+- 未执行、环境不支持、部分执行和执行失败必须分别记录，不得把 N/A 当作 PASS。
+- 失败时保留完整原始日志文件；传给模型的是失败用例、关键异常、根因堆栈和必要上下文指针。
+- “前后 30 行”只能作为默认摘要窗口，不得截断唯一根因证据；需要时按调用链扩大范围。
+- 同错签名应结合异常类型、失败用例、关键堆栈帧和命令环境归一化，避免仅因日志文本差异漏判或误判。
+
+重试规则：
+
+1. 首次失败允许原实施模型进行一次定向修复。
+2. 同一根因连续复现两次时，停止原路径空转，触发高能力根因诊断。
+3. 根因诊断只给出修复建议或明确实施任务，不直接绕过授权写入。
+4. 自动修复总轮数受既有 retry_control 和项目策略约束；达到上限仍失败时 BLOCKED / human-gate。
+5. 不因重试次数或预算压力自动改用低能力模型。
+
+### 6.6 Pointer-First 与增量 Review
+
+Review 采用“增量优先、累计完整、按需展开”，而不是 Diff-Only。
+
+每轮 Review 至少提供：
+
+- 冻结 base SHA、当前 head SHA；
+- 从冻结基线到当前 head 的累计 Diff 及 SHA-256；
+- 本轮新增修复 Diff；
+- 上轮所有未关闭 Findings 及逐项处置；
+- 相关接口、Schema、配置、调用链和测试指针；
+- 确定性门禁的真实命令、环境、退出码和证据；
+- 作者集合、Reviewer 身份和独立性证据。
+
+复审时优先定位新增修复 Diff 和 Findings，但 Reviewer 必须能够核对累计变更及受影响上下文。任何基线变化、接口变化或上游契约变化，都必须使受影响的旧 Review 失效并重新审查。
+
+---
+
+## 七、AI 仲裁与人工门禁
+
+### 7.1 AI 仲裁允许范围
+
+AI Arbiter 只处理同时满足以下条件的事项：
+
+- 属于已批准的任务范围；
+- 影响可逆；
+- 不改变外部 API、数据 Schema、权限、安全策略和业务语义；
+- 不改变金融策略、风控阈值、资金或交易规则；
+- 现有 Specs 和代码惯例足以给出唯一稳健选择；
+- 决策及依据可写入 `auto-decisions.md`。
+
+### 7.2 必须暂停并请求人工确认的事项
+
+- 需求验收标准存在实质歧义；
+- 业务规则、策略阈值或风险偏好需要裁定；
+- DDL、数据迁移、生产配置和生产数据写入；
+- 身份、权限、鉴权、密钥和安全边界变化；
+- 资金、账户、券商订单和真实交易；
+- 未授权的 Git push、main 提交、部署或 CI/CD；
+- 基线冲突、模型身份未知、Reviewer 不独立或证据缺失；
+- 自动修复达到上限仍无法定位根因。
+
+AI 可以整理选项、风险和建议，但不能把建议当作授权。
+
+### 7.3 决策留痕
+
+每项 AI 自主决策至少记录：
+
+- 决策 ID、任务 ID、阶段和时间；
+- 问题描述、事实依据和 UNKNOWN 项；
+- 候选方案、选择结果及理由；
+- 风险、可逆性和影响范围；
+- 使用模型 Profile、实际模型身份和证据；
+- 是否需要人工审批及审批结果。
+
+---
+
+## 八、自动化主流程与状态要求
+
+### 8.1 主流程
+
+`BASELINE_CHECK → PRE_INDEX → PLAN → DESIGN_REVIEW → IMPLEMENT → DETERMINISTIC_GATE → EVIDENCE → CODE_REVIEW → FIX_OR_ACCEPT → FINAL_ACCEPTANCE → DELIVERY`
+
+流程必须区分：
+
+- `stage`：当前研发阶段；
+- `task_status`：任务生命周期；
+- `gate_status`：当前门禁状态；
+- `validation_status`：测试和构建实际结果；
+- `review_verdict`：独立 Review 结论；
+- `authorization_status`：操作授权结果。
+
+模型只能提出下一动作建议。Runtime 依据状态、证据和授权执行状态迁移，模型不能自行把 BLOCKED 改为 PASS 或降低风险等级。
+
+### 8.2 计划文件
+
+新增 `auto-plan.json` 及其独立 Schema，至少包含：
+
+- task_id、任务目标、范围、验收标准；
+- workflow_mode、execution_topology、terminal_layout；
+- complexity、risk_level；
+- 各仓库 URL、冻结 SHA、当前 HEAD、工作区状态；
+- 文件读写白名单、允许操作和禁止操作；
+- 任务 DAG、依赖关系、主写者和 Reviewer 资格；
+- 角色 Profile、请求模型、实际身份取证要求；
+- Context Manifest、上游产物和 SHA-256；
+- 项目 Adapter 门禁命令和验证证据要求；
+- 重试策略、失败转人工条件和预期交付物。
+
+计划冻结后，实施阶段不得擅自扩大文件范围、修改风险等级或改变人工裁定。
+
+### 8.3 handoff 兼容
+
+- 保留当前 `templates/handoff-state.schema.json` 的 1.1.0 契约。
+- 不在原 Schema 中直接替换版本常量并声称完全向后兼容。
+- 新增拓扑、上下文清单、身份取证和遥测字段时，走独立 Schema、版本路由和迁移器。
+- 状态更新必须采用字段级 Patch、revision / SHA CAS、原子写入和历史保留。
+- ACTIVE_TASK 只能由明确的任务创建、切换或终态归档动作修改。
+- 未知扩展字段必须保留；旧任务不得因普通证据打包被重建或重置。
+
+---
+
+## 九、安全、工作区与 Git 交付约束
+
+### 9.1 main-only 与 detached worktree
+
+1. main 是唯一长期分支，不创建 `auto/<TASK_ID>` 等临时命名分支。
+2. 读取并冻结远端 main 完整 SHA。
+3. 从冻结 SHA 创建 detached worktree，作为隔离实施目录。
+4. AGY/实施者仅在授权 worktree 和文件白名单内写入。
+5. Reviewer 使用独立只读工作区，不与实施者共享可写目录。
+6. Review PASS 后等待用户授权，再将已审查变更提交到 main。
+7. main 已前进时重新比较基线、冲突、门禁和 Review；不得直接应用旧结论。
+8. 不自动 push、force push、merge 或部署；不得清理用户原有工作区改动。
+
+### 9.2 执行前后双重审计
+
+执行前核对：
+
+- 仓库根目录、真实路径、符号链接和子模块；
+- 当前 main SHA、worktree SHA、Git 状态；
+- 文件白名单、允许的新增/修改/删除/重命名操作；
+- writer lease、进程身份、授权和沙箱能力。
+
+执行后核对：
+
+- staged、unstaged、untracked、deleted、renamed 文件；
+- Windows 大小写冲突、符号链接目标和子模块变化；
+- 变更文件是否全部位于白名单；
+- 原有用户改动是否完整保留；
+- 是否存在越权子进程、残留写入或敏感信息。
+
+越界时 BLOCKED 并保留证据；不得使用全工作区 reset/clean 自动清理。
+
+### 9.3 风险操作
+
+默认禁止 Runtime 自动执行：
+
+- 生产数据库 DDL、迁移和数据回填；
+- 生产凭证、生产配置和生产数据写入；
+- 真实账户、资金和券商交易；
+- 部署、发布、CI/CD；
+- 未经授权的 Git push / merge；
+- 破坏性删除、越权访问和沙箱逃逸操作。
+
+---
+
+## 十、CLI Adapter 与真实能力探测
+
+### 10.1 Antigravity CLI
+
+启动时按当前环境探测：
+
+- CLI 版本、操作系统、账号类型；
+- `agy models` 返回的可用模型；
+- 当前模型支持的 effort；
+- `--output-format`、`--json-schema`、`--print-timeout` 等参数；
+- `default`、`plan`、`accept-edits`、`auto` 模式；
+- Terminal Sandbox 是否真实可用；
+- 当前权限规则是否允许所需操作。
+
+官方 CLI 参考支持 print 模式的 text/json/stream-json 输出、JSON Schema 结构化输出、模型选择、effort 和显式 print-timeout。Runtime 必须以实际安装版本的帮助信息和能力探测结果为准，不得假设所有环境完全一致。
+
+### 10.2 执行模式边界
+
+- `accept-edits` 仅代表工作区文件编辑自动批准，终端命令仍受命令权限规则控制。
+- `auto` 只有在当前 CLI 版本、操作系统、账号和 Terminal Sandbox 满足官方要求时才可使用。
+- 如果 `auto` 不可用或实际退回 `default`，必须识别并暂停无人值守执行。
+- 禁止使用 `--dangerously-skip-permissions` 绕过安全审批。
+- `--sandbox` 不代表任何平台上都一定成功启用沙箱；必须核验实际能力。
+- `--print-timeout` 默认 `0s`，表示不设置 CLI 内部时限。Runtime 必须按任务设置显式超时，父进程 watchdog 应晚于 CLI 超时并负责终止完整子进程树。
+
+### 10.3 模型 Profile 与 CLI 参数映射
+
+Neon、Carbon、Hydrogen、Astra、Sol、Orchestrator 是工作台逻辑 Profile，不是固定 Provider 模型 ID。
+
+- `Orchestrator` 是 Neon + Hydrogen 的组合调度 Profile，不得直接当作单一模型 slug。
+- 真实模型 slug、effort 和 mode 由当前 CLI 能力探测确定。
+- 逻辑 effort 与 CLI 实际参数必须通过 Adapter 映射。
+- 模型不支持指定 effort 时，不得静默改为更低档；应使用既有批准的替代路由或 BLOCKED。
+- 模型列表和请求参数不能作为本次调用身份核验的唯一证据。
+
+官方参考：
+- https://antigravity.google/docs/cli/reference
+- https://antigravity.google/docs/cli/headless
+- https://antigravity.google/docs/cli/modes
+- https://antigravity.google/docs/cli-permissions
+
+---
+
+## 十一、Token 与质量的量化验收
+
+### 11.1 用量采集
+
+每次模型调用尽可能记录：
+
+- task_id、stage、run_id、attempt_id；
+- provider、client、requested_profile、requested_model_id、resolved_model_id；
+- thinking/effort、session_id；
+- input_tokens、output_tokens、cached_tokens、reasoning_tokens（Provider 可提供时）；
+- 实际费用或额度数据来源；
+- 调用次数、耗时、重试次数和升级原因。
+
+平台不提供某项真实用量时记为 N/A，不得按字符数或模型自述推算为真实 Token。
+
+### 11.2 Token 优化对照
+
+以相同或难度相当的任务建立对照：
+
+- 对照组：现有基线流程；
+- 实验组：预索引、结构化上下文、阶段隔离、高内聚任务合包、确定性前置门禁和累计 Diff 增量 Review。
+
+比较指标：
+
+| 指标 | 统计方式 |
+|---|---|
+| 单任务输入 Token | 记录真实 Provider usage |
+| 单任务输出 Token | 记录真实 Provider usage |
+| 单任务模型调用数 | 按 run_id 统计 |
+| 重复上下文占比 | 对重复注入的上下文内容做可复核统计 |
+| 无效重试数 | 同根因重复调用次数 |
+| 任务完成耗时 | 从冻结计划到交付的实际时间 |
+| 单任务真实费用 | 按平台账单或用量面板记录 |
+
+使用中位数和 P90 等统计观察分布。样本数量和对照口径由试点计划确定；未实测前不承诺固定节省比例。
+
+### 11.3 质量不下降验收
+
+Token 下降必须同时满足：
+
+- 必需确定性门禁均有真实执行记录；
+- P0 / P1 Findings 无未关闭项；
+- Review 的 base SHA、head SHA、Diff SHA 完全对应；
+- Reviewer 作者排除和身份独立性通过；
+- 需求验收项覆盖率不下降；
+- 首轮 Review 有效问题、误报、返工和交付后缺陷均有记录；
+- 高风险任务仍执行既有 human-gate；
+- 不因压缩上下文而遗漏关键调用链、业务规则、接口或安全证据。
+
+若 Token 下降但缺陷逃逸、返工、误报或验收遗漏增加，则该优化策略判定失败，应恢复原上下文或模型路由配置。
+
+### 11.4 成本保护
+
+- 不设置为了降低成本而自动降级模型的策略。
+- 可以设置用量告警、单阶段预算观察和用户配置的任务预算。
+- 达到显式预算或重试上限时暂停、汇报和请求授权，不自动切换弱模型。
+- 同错熔断、超时、进程残留和异常调用必须有确定性保护。
+- 成本优化不能覆盖安全、质量和独立 Review 门禁。
+
+---
+
+## 十二、分阶段实施路线与退出门禁
+
+实施顺序遵循现有《多引擎多终端自动化研发实施计划》，不得因为 Token 优化需求绕过状态与安全底座。
+
+| 阶段 | 核心工作 | 退出条件 |
+|---|---|---|
+| P0 | 状态协议、CAS、ACTIVE_TASK、Writer Lease、身份取证、白名单和敏感信息扫描 | 状态不会丢失或并发覆盖；权限和身份门禁失败关闭 |
+| P1 | Codex / AGY CLI Adapter、模型探测、超时、沙箱和进程树管理 | CLI 能力、拒绝、超时、结构化输出和身份未知均有测试 |
+| P2 | `wb plan`、auto-plan Schema、三拓扑路由和 Context Manifest | 只规划、不修改业务源码；路由不改变既有模式语义 |
+| P3 | 单终端 `wb goal` 全流程 | 完成设计、实施、确定性门禁、独立 Review、修复和交付 |
+| P4 | 多终端、多 Worker、多仓协调和恢复 | 租约互斥、部分失败可恢复、基线漂移会阻断 |
+| P5 | Windows / macOS / Linux 和 Finance / Zhida 项目 Adapter | 各平台真实验证；领域授权和风险门禁通过 |
+| P6 | 可选 LangGraph 演进 | State Adapter、Reducer、Checkpointer 和恢复语义经契约测试 |
+
+P0–P5 按依赖推进。P6 是可选编排增强，不是 MVP 的前置条件。
+
+### P0–P2 之前禁止
+
+- 开放无人值守源码写入；
+- 自动覆盖已有 handoff 状态；
+- 自动将身份未知的模型标记为已核验；
+- 自动绕过人工门禁；
+- 自动提交 main 或触发 CI/CD。
+
+---
+
+## 十三、验收标准
+
+| 验收维度 | 通过标准 |
+|---|---|
+| 三拓扑 | CODEX_ANTIGRAVITY、CODEX_ONLY、ANTIGRAVITY_ONLY 均能正确识别能力与限制 |
+| 终端组织 | SINGLE_TERMINAL、MULTI_TERMINAL 状态互不混淆 |
+| 路由一致性 | 不修改 HYBRID / GPT_FULL / GEMINI_FULL 原有语义，不静默改变模型配对 |
+| 不降智 | 预算压力不触发自动降档；不支持当前 Profile 时按批准路由或暂停 |
+| 上下文优化 | 交接只传递必要结构化产物，关键事实和证据仍可追溯 |
+| 任务合包 | 合包依据依赖和内聚度，失败可以定位，不扩大授权范围 |
+| 独立 Review | 作者集合排除、实际模型身份、只读和 SHA/Diff 对齐均通过 |
+| 确定性门禁 | 适用检查真实执行；未执行项不得标记 PASS |
+| 仲裁 | 仅在批准范围内处理可逆细节；高风险歧义进入人工门禁 |
+| 状态安全 | 并发冲突、崩溃、恢复和重复调用不会覆盖状态或授权 |
+| Git 安全 | 不创建命名分支，不自动 push/merge，不破坏用户工作区 |
+| 成本验收 | 使用真实 Provider 用量，按同等任务对照统计 |
+| 质量验收 | P0/P1 无未关闭项，验收覆盖和缺陷指标不因优化退化 |
+| 交付边界 | 不执行 CI/CD、生产部署、生产 DDL 和实盘交易 |
+
+---
+
+## 十四、实施边界与变更控制
+
+本文件定义通用自动化研发需求，不代表新增 Runtime、状态 Schema、CLI Adapter 或业务项目代码已经完成。
+
+以下内容必须建立独立实施任务并通过对应评审：
+
+- 修改 `build_handoff.py` 和 ACTIVE_TASK 更新语义；
+- 新增 handoff Schema 和迁移器；
+- 新增 Runtime、CLI Adapter、Writer Lease、State Store；
+- 修改模型路由职责和独立 Review 配对；
+- 修改项目 Adapter、文件权限和操作授权；
+- 接入数据库、生产数据、生产凭证、资金或真实账户；
+- 启用自动提交、自动推送、部署或发布。
+
+当本文与现有业务 Specs、人工裁定或项目 Adapter 冲突时，以当前冻结的业务事实和明确授权为准；冲突必须记录，不允许模型自行选择风险更大的解释。
+
+本次文档修订只更新需求基线，不代表上述 Runtime P0–P6 阶段已实施，也不代表任何测试、构建、CLI、沙箱或模型身份已通过实测。
