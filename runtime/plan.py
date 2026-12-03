@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Optional, Sequence, Tuple
 
 from runtime.adapters.project import ProjectContext, RepositoryBaseline

@@ -164,6 +164,14 @@ class RuntimeOrchestratorTests(unittest.TestCase):
                 expected_sha256=digest,
             )
 
+    def test_plan_round_trip_deserializes_repository_paths(self) -> None:
+        self.validator.validate(self.plan, self.project)
+        self.store.create(self.plan)
+        restored = self.store.read_plan(self.plan.task_id)
+        self.assertEqual(self.plan.task_id, restored.task_id)
+        self.assertEqual(self.repository.path.resolve(), restored.repositories[0].path.resolve())
+        self.assertEqual(self.plan.steps, restored.steps)
+
     def test_frozen_plan_sha_mismatch_is_detected(self) -> None:
         self.validator.validate(self.plan, self.project)
         self.store.create(self.plan)

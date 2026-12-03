@@ -25,9 +25,9 @@ AI 金融投资研发助手领域扩展包。通用研发链路由根级 skills/
 
 执行前读取《基线演进与中文交付规范.md》。当前选股任务先独立设计审查，不直接执行实施模板。
 
-## 自动化研发助手扩展（独立、默认关闭）
+## 自动化研发助手扩展（独立流程）
 
-现有 `adapter.yaml` 继续服务交互式 AI 金融投资研发助手，不因自动化研发而修改或迁移。新增 `automation-adapter.yaml` 作为独立的金融自动化研发适配入口，当前 `enabled: false`。
+现有 `adapter.yaml` 继续服务交互式 AI 金融投资研发助手，不因自动化研发而修改或迁移。新增 `automation-adapter.yaml` 作为独立的金融自动化研发适配入口，当前 `enabled: true` 仅开放 plan-only 计划能力，`execution_enabled: false`。
 
 自动化流程复用本目录的 DOMAIN、12 个金融 Skills、References、Templates 和 Scripts，但任务状态根使用 `automation/handoffs/`，不共享现有助手的 `handoffs/ACTIVE_TASK.json`。启用前必须完成通用 Runtime P0/P1、Finance 专项门禁和真实多仓验证。详见 [AI 金融投资自动化研发助手演进方案](../../docs/AI%20金融投资自动化研发助手演进方案.md)。
 
