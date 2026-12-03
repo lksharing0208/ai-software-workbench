@@ -159,23 +159,15 @@ def exclusive_file_lock(lock_path: Path, timeout_seconds: float = 10.0) -> Itera
         handle.close()
 
 
-def _resolve_handoffs(project_root: Path, handoff_root: Optional[Path] = None) -> Path:
+def _resolve_handoffs(project_root: Path, handoff_root: Optional[Path] = None) -> tuple[Path, Path]:
     root = Path(project_root).resolve()
     candidate = root / "handoffs" if handoff_root is None else Path(handoff_root)
     resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
     try:
-        resolved.relative_to(root)
+        relative = resolved.relative_to(root)
     except ValueError as exc:
         raise HandoffValidationError("handoff_root must resolve inside project_root") from exc
-    return resolved
-
-
-def _display_state_path(project_root: Path, handoffs: Path, task_id: str) -> str:
-    try:
-        prefix = handoffs.relative_to(project_root).as_posix()
-    except ValueError:
-        prefix = handoffs.as_posix()
-    return f"{prefix}/{task_id}/state.json"
+    return resolved, relative
 
 
 def _validate_task_id(task_id: str) -> None:
@@ -201,7 +193,7 @@ def initialize_state_if_absent(
 ) -> bool:
     """Create state once; never rebuild it or steal another task's active pointer."""
     _validate_task_id(task_id)
-    handoffs = _resolve_handoffs(project_root, handoff_root)
+    handoffs, relative_root = _resolve_handoffs(project_root, handoff_root)
     state_path = handoffs / task_id / "state.json"
     active_path = handoffs / "ACTIVE_TASK.json"
     with exclusive_file_lock(handoffs / ".state.lock"):
@@ -222,7 +214,7 @@ def initialize_state_if_absent(
             try:
                 atomic_write_json(active_path, {
                     "active_task_id": task_id,
-                    "state_path": _display_state_path(project_root, handoffs, task_id),
+                    "state_path": (relative_root / task_id / "state.json").as_posix(),
                     "updated_at": initial.get("updated_at"),
                 })
             except BaseException:
@@ -286,7 +278,7 @@ def patch_state(
     if new_active_task_id not in (..., None):
         _validate_task_id(new_active_task_id)
 
-    handoffs = _resolve_handoffs(project_root, handoff_root)
+    handoffs, relative_root = _resolve_handoffs(project_root, handoff_root)
     state_path = handoffs / task_id / "state.json"
     active_path = handoffs / "ACTIVE_TASK.json"
     with exclusive_file_lock(handoffs / ".state.lock"):
@@ -345,7 +337,7 @@ def patch_state(
                     {"active_task_id": None, "state_path": None, "updated_at": now}
                     if new_active_task_id is None else
                     {"active_task_id": new_active_task_id,
-                     "state_path": _display_state_path(project_root, handoffs, new_active_task_id),
+                     "state_path": (relative_root / new_active_task_id / "state.json").as_posix(),
                      "updated_at": now}
                 )
                 atomic_write_json(active_path, new_pointer)
@@ -367,7 +359,7 @@ def compare_and_swap_active_task(
     """Explicit ACTIVE_TASK switch/clear. Evidence refresh never calls this."""
     if new_active_task_id is not None:
         _validate_task_id(new_active_task_id)
-    handoffs = _resolve_handoffs(project_root, handoff_root)
+    handoffs, relative_root = _resolve_handoffs(project_root, handoff_root)
     active_path = handoffs / "ACTIVE_TASK.json"
     with exclusive_file_lock(handoffs / ".state.lock"):
         pointer = _read_active_pointer(active_path)
@@ -387,7 +379,7 @@ def compare_and_swap_active_task(
                 raise HandoffValidationError(f"Cannot activate terminal task: {new_active_task_id}")
             new_pointer = {
                 "active_task_id": new_active_task_id,
-                "state_path": _display_state_path(project_root, handoffs, new_active_task_id),
+                "state_path": (relative_root / new_active_task_id / "state.json").as_posix(),
                 "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             }
         else:
