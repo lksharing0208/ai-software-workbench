@@ -43,6 +43,7 @@ _IDENTITY_FIELDS = {
     "identity_source", "identity_evidence_sha256", "run_id", "session_id",
 }
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_TASK_ID_RE = re.compile(r"^TASK-[0-9]{8}-[A-Z0-9-]+$")
 
 
 def canonical_json_bytes(value: Any) -> bytes:
@@ -173,10 +174,20 @@ def _display_state_path(project_root: Path, handoffs: Path, task_id: str) -> str
     return f"{prefix}/{task_id}/state.json"
 
 
+def _validate_task_id(task_id: str) -> None:
+    if not isinstance(task_id, str) or not _TASK_ID_RE.fullmatch(task_id):
+        raise HandoffValidationError("task_id must match TASK-YYYYMMDD-TOPIC")
+
+
 def _read_active_pointer(path: Path) -> dict[str, Any]:
     value = read_json(path, missing={"active_task_id": None, "state_path": None})
     if not isinstance(value, dict) or "active_task_id" not in value:
         raise HandoffValidationError(f"ACTIVE_TASK must be a JSON object with active_task_id: {path}")
+    active_id = value.get("active_task_id")
+    if active_id in (None, ""):
+        value["active_task_id"] = None
+    else:
+        _validate_task_id(active_id)
     return value
 
 
@@ -185,6 +196,7 @@ def initialize_state_if_absent(
     handoff_root: Optional[Path] = None,
 ) -> bool:
     """Create state once; never rebuild it or steal another task's active pointer."""
+    _validate_task_id(task_id)
     handoffs = _resolve_handoffs(project_root, handoff_root)
     state_path = handoffs / task_id / "state.json"
     active_path = handoffs / "ACTIVE_TASK.json"
@@ -230,6 +242,11 @@ def _validate_patch(patch: dict[str, Any]) -> None:
     unsupported = set(patch) - _ALLOWED_PATCH_FIELDS
     if unsupported:
         raise HandoffValidationError(f"Unsupported state patch fields: {sorted(unsupported)}")
+    repos_patch = patch.get("repos")
+    if isinstance(repos_patch, dict):
+        for repo_name, repo_patch in repos_patch.items():
+            if isinstance(repo_patch, dict) and "sha" in repo_patch:
+                raise HandoffValidationError(f"Frozen repository SHA cannot be changed by an ordinary patch: {repo_name}")
     for hop_name in ("last_hop", "next_hop"):
         hop = patch.get(hop_name)
         if isinstance(hop, dict):
@@ -252,6 +269,9 @@ def patch_state(
         raise HandoffValidationError("A positive expected revision and 64-character state SHA-256 are required")
     if (expected_active_task_id is ...) != (new_active_task_id is ...):
         raise HandoffValidationError("ACTIVE_TASK CAS requires both expected_active_task_id and new_active_task_id")
+    _validate_task_id(task_id)
+    if new_active_task_id not in (..., None):
+        _validate_task_id(new_active_task_id)
 
     handoffs = _resolve_handoffs(project_root, handoff_root)
     state_path = handoffs / task_id / "state.json"
@@ -274,6 +294,8 @@ def patch_state(
         updated = _deep_merge(state, patch)
         if new_active_task_id is not ...:
             current_id = pointer.get("active_task_id") if pointer else None
+            if new_active_task_id == task_id and updated.get("task_status") in {"COMPLETED", "CANCELLED"}:
+                raise HandoffValidationError("Cannot activate a terminal task")
             if new_active_task_id not in (None, task_id, current_id):
                 target_path = handoffs / str(new_active_task_id) / "state.json"
                 if not target_path.is_file():
@@ -316,6 +338,8 @@ def compare_and_swap_active_task(
     new_active_task_id: Optional[str], handoff_root: Optional[Path] = None,
 ) -> None:
     """Explicit ACTIVE_TASK switch/clear. Evidence refresh never calls this."""
+    if new_active_task_id is not None:
+        _validate_task_id(new_active_task_id)
     handoffs = _resolve_handoffs(project_root, handoff_root)
     active_path = handoffs / "ACTIVE_TASK.json"
     with exclusive_file_lock(handoffs / ".state.lock"):

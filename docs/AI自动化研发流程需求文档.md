@@ -86,18 +86,16 @@ Gemini Neon 网页端提出的核心方向成立：优先通过上下文工程�
 
 因此，本文所有 Runtime、路由和自动化能力均属于待实施设计，不能写成已实现、已运行或已验证。
 
-### 2.3 当前代码基线仍存在的 P0 风险
+### 2.3 当前代码基线的 P0 整改状态
 
-静态核对 `scripts/build_handoff.py` 发现：
+本轮已针对原独立 Review 的 P0 Findings 实施以下修复：
 
-1. 脚本会重新构造整个 state，默认重置 `writer_lease`、`authorization`、`review_policy`、`retry_control` 和 `state_revision`。
-2. 任务目录存在时仍可能覆盖已有 `state.json`，没有完整的 create/update 语义隔离。
-3. `ACTIVE_TASK.json` 会根据本次参数直接重写，缺少 CAS 和活动任务冲突保护。
-4. `--last-identity-verified`、`--next-identity-verified` 可以通过普通命令参数设置身份核验状态，不能作为可信身份取证。
-5. 现有路径过滤和日志正则脱敏不能证明全部 staged、unstaged、untracked Diff 与证据内容已完成内容级敏感信息扫描。
+1. F01：`build_handoff.py` 改为 create-only 初始化；重复运行只刷新证据；状态更新改由独立 CAS 工具完成，保留已有租约、授权、Review 策略、重试计数和未知扩展字段。
+2. F01：新增跨进程锁、原子写入、revision + SHA 校验；普通证据刷新不修改 ACTIVE_TASK，任务切换必须显式 CAS。
+3. F02：请求模型写入 `requested_model_id`；`runtime_model_id` 默认 UNKNOWN；命令行布尔参数和普通状态 Patch 均不能伪造身份核验。
+4. F03：当前仓库尚无 Runtime、CLI Adapter 和 OS Sandbox Probe；无人值守 AGY 执行继续 BLOCKED，不能因文档设计而开放。
 
-这些是现有代码问题，不是本次文档修订已经关闭的问题。必须先按既有独立 Review 报告和实施计划完成 P0 状态与安全整改，才能开放无人值守写入。
-
+内容级敏感信息扫描仍是原独立 Review 的 P1 整改项，不在本轮宣称已关闭。F01/F02 代码已通过本地 22 项 Python 单元与集成测试，但仍需独立 Review；F03 必须等 Runtime/CLI/OS Adapter 完成真实跨平台能力探测后才能关闭。
 ---
 
 ## 三、对 Neon 原设计的评审 Findings

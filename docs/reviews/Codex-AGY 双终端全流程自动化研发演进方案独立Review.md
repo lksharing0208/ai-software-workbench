@@ -470,7 +470,7 @@ Reviewer 标签：本次 ChatGPT 会话可用模型标识为 GPT-6.2。该标识
 
 | Finding | 本轮处理 | 证据与限制 | 状态 |
 |---|---|---|---|
-| F01 — state / ACTIVE_TASK 覆盖 | 新增 `scripts/handoff_state.py`；create-only 初始化、跨进程锁、原子替换、revision/SHA CAS、显式 ACTIVE_TASK CAS；`build_handoff.py` 重复执行只刷新证据 | 新增状态保留、并发创建、旧 revision、旧 SHA、活动任务切换和原子替换故障测试；本地测试通过 | IMPLEMENTED / 独立 Review 待完成 |
+| F01 — state / ACTIVE_TASK 覆盖 | 新增 `scripts/handoff_state.py`；create-only 初始化、跨进程锁、原子替换、revision/SHA CAS、显式 ACTIVE_TASK CAS；`build_handoff.py` 重复执行只刷新证据 | 新增状态保留、并发创建、旧 revision、旧 SHA、活动任务切换、原子替换故障、路径穿越和冻结 SHA 测试；本地 22 项测试通过 | IMPLEMENTED / 独立 Review 待完成 |
 | F02 — 模型身份可伪造 | 拒绝 `--last-identity-verified` / `--next-identity-verified`；请求模型记录为 `requested_model_id`；实际模型 ID 和身份状态保持 UNKNOWN；普通 Patch 禁止写身份字段 | 新增命令行布尔参数拒绝和身份字段 Patch 拒绝测试；当前没有可信 Provider 身份适配器，不能签署 VERIFIED | IMPLEMENTED / 独立 Review 待完成 |
 | F03 — AGY 无人值守权限与沙箱 | 当前仓库未发现 Runtime、CLI Adapter、OS Adapter 或真实 Sandbox Probe | 没有执行真实 AGY CLI/Windows 沙箱测试；自动化无人值守执行继续禁止 | BLOCKED / 待 P1 实施 |
 

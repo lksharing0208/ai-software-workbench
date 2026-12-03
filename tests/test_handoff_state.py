@@ -206,6 +206,33 @@ class HandoffStateTests(unittest.TestCase):
         for task in tasks:
             self.assertTrue((self.root / "handoffs" / task / "state.json").is_file())
 
+
+    def test_task_id_path_traversal_is_rejected(self) -> None:
+        with self.assertRaises(HandoffValidationError):
+            initialize_state_if_absent(self.root, "../../outside", sample_state("TASK-20261203-SAFE"))
+
+    def test_terminal_task_cannot_be_activated(self) -> None:
+        task = "TASK-20261203-TERMINAL"
+        state = sample_state(task)
+        state["task_status"] = "COMPLETED"
+        self.write_state(task, state)
+        with self.assertRaises(HandoffValidationError):
+            patch_state(
+                self.root, task, {"stage": "delivery"},
+                expected_state_revision=1,
+                expected_state_sha=sha256_bytes((self.root / "handoffs" / task / "state.json").read_bytes()),
+                expected_active_task_id=None, new_active_task_id=task,
+            )
+
+    def test_frozen_repository_sha_cannot_be_changed_by_patch(self) -> None:
+        task = "TASK-20261203-FROZEN-SHA"
+        state = sample_state(task)
+        state["repos"] = {"primary": {"sha": "1" * 40, "observed_head_sha": "1" * 40}}
+        path = self.write_state(task, state)
+        with self.assertRaises(HandoffValidationError):
+            patch_state(self.root, task, {"repos": {"primary": {"sha": "2" * 40}}},
+                        expected_state_revision=1, expected_state_sha=sha256_bytes(path.read_bytes()))
+
     def test_atomic_replace_failure_keeps_original(self) -> None:
         target = self.root / "atomic.json"
         atomic_write_json(target, {"old": True})

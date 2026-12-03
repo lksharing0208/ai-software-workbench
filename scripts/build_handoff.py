@@ -140,7 +140,7 @@ def redact_log(text: str) -> str:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate handoffs/<TASK_ID> and ACTIVE_TASK.json")
+    parser = argparse.ArgumentParser(description="Create state once or refresh evidence; ACTIVE_TASK changes require CAS")
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--task-id", required=True)
     parser.add_argument("--title", default="")
@@ -182,14 +182,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--last-provider", default=None)
     parser.add_argument("--last-model-profile", default="Unknown")
     parser.add_argument("--last-model-id", default=None)
-    parser.add_argument("--last-identity-verified", action="store_true")
+    parser.add_argument("--last-identity-verified", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--last-thinking", default="UNKNOWN")
     parser.add_argument("--summary", default="")
     parser.add_argument("--next-client", default="Unknown")
     parser.add_argument("--next-provider", default=None)
     parser.add_argument("--next-model-profile", default="Unknown")
     parser.add_argument("--next-model-id", default=None)
-    parser.add_argument("--next-identity-verified", action="store_true")
+    parser.add_argument("--next-identity-verified", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--next-thinking", default="UNKNOWN")
     parser.add_argument("--next-goal", default="Continue the next approved stage")
     return parser.parse_args()
@@ -423,7 +423,7 @@ def main() -> None:
 
 {chr(10).join('- ' + p for p in skipped_paths) if skipped_paths else '- (none)'}
 
-注意：Diff 按仓库分别写入 diffs/<repo>.patch，不能跨仓库直接合并应用。未执行的测试、构建、联调和验收不构成通过证据。生成后仍须人工检查 Diff 是否包含密钥、隐私数据或不属于任务范围的文件。
+注意：Diff 按仓库分别写入 diffs/<repo>-<sha256>.patch，不能跨仓库直接合并应用。未执行的测试、构建、联调和验收不构成通过证据。生成后仍须人工检查 Diff 是否包含密钥、隐私数据或不属于任务范围的文件。
 """
     atomic_write_text(task_dir / "evidence-bundle.md", evidence)
 
@@ -434,7 +434,7 @@ def main() -> None:
 思考档位：{args.next_thinking}；模式/风险：{args.mode} / {args.risk_level}
 唯一目标：{args.next_goal}
 
-按顺序读取 handoffs/ACTIVE_TASK.json、handoffs/{args.task_id}/state.json、evidence-bundle.md 和 diffs/<repo>.patch，再读取 state 指向的 Specs、冻结裁定和项目 Adapter。
+按顺序读取 handoffs/ACTIVE_TASK.json、handoffs/{args.task_id}/state.json、evidence-bundle.md 和 diffs/<repo>-<sha256>.patch，再读取 state 指向的 Specs、冻结裁定和项目 Adapter。
 
 接手前核对 task_id、仓库 URL、分支、完整 SHA、当前 HEAD、工作区状态、模型身份、工具权限和 writer_lease。除 handoffs/** 元数据外出现任何基线变化，先暂停并重新评估。
 
@@ -442,7 +442,7 @@ def main() -> None:
 
 只完成 next_hop.goal，不扩大文件范围，不改变冻结裁定，不执行未授权的数据库、生产、资金、交易、部署或 CI/CD 操作。Reviewer 对被审产物只读；证据不足时标记 blocked / not_run。
 
-完成后更新 artifacts/ 或 reviews/、state.json、evidence-bundle.md 和 next-prompt.md；记录真实 Diff、命令、退出码、未验证项，并释放 writer_lease。
+完成后更新 artifacts/ 或 reviews/；如需修改 state.json，必须通过 scripts/update_handoff_state.py 提交 expected revision 与 SHA；记录真实 Diff、命令、退出码和未验证项。Writer Lease 由专用租约操作管理，不得直接覆盖 state 字段。
 """
     atomic_write_text(task_dir / "next-prompt.md", prompt)
 
