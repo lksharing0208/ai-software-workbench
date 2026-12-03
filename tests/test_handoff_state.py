@@ -190,6 +190,27 @@ class HandoffStateTests(unittest.TestCase):
         self.assertEqual(f"automation/handoffs/{task}/state.json", automation_pointer["state_path"])
         self.assertNotEqual(assistant_state["project"], automation_state["project"])
 
+    def test_pointer_uses_project_relative_path_through_directory_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as parent:
+            alias = Path(parent) / "workspace"
+            try:
+                alias.symlink_to(self.root.resolve(), target_is_directory=True)
+            except OSError as exc:
+                self.skipTest(f"directory symlinks unavailable: {exc}")
+            task = "TASK-20261203-ALIAS"
+            root = Path("automation/handoffs")
+            initialize_state_if_absent(alias, task, sample_state(task), handoff_root=root)
+            pointer_path = alias / root / "ACTIVE_TASK.json"
+            expected_path = (root / task / "state.json").as_posix()
+            self.assertEqual(expected_path, json.loads(pointer_path.read_text())["state_path"])
+            compare_and_swap_active_task(alias, expected_active_task_id=task,
+                                         new_active_task_id=task, handoff_root=root)
+            self.assertEqual(expected_path, json.loads(pointer_path.read_text())["state_path"])
+            patch_state(alias, task, {"stage": "verification"}, expected_state_revision=1,
+                        expected_state_sha=sha256_bytes((alias / expected_path).read_bytes()),
+                        expected_active_task_id=task, new_active_task_id=task, handoff_root=root)
+            self.assertEqual(expected_path, json.loads(pointer_path.read_text())["state_path"])
+
     def test_concurrent_task_creation_never_overwrites_active_pointer(self) -> None:
         context = multiprocessing.get_context("spawn")
         queue = context.Queue()
