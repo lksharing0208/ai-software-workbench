@@ -634,3 +634,29 @@ Schema 变更属于独立实施任务；本次文档修订不直接修改现有 
 本文件定义 Codex CLI 与 Antigravity CLI 的双终端安全基线、状态管理、CLI Adapter 和实施阶段。其上层统一执行架构、/plan 与 /goal 命令契约、CODEX_ANTIGRAVITY / CODEX_ONLY / ANTIGRAVITY_ONLY 三种执行引擎模式、SINGLE_TERMINAL / MULTI_TERMINAL 终端组织、角色模型动态路由及 Windows / macOS / Linux 适配，统一见 [多引擎多终端自动化研发执行架构方案](多引擎多终端自动化研发执行架构方案.md)。
 
 两份方案分工：本文件是双 CLI 安全和 Runtime 演进基线；多引擎方案是面向用户命令、角色分配、终端拓扑和跨平台执行的上层架构。两者共同遵守现有 HYBRID / GPT_FULL / GEMINI_FULL 路由、handoff 单一状态源、独立 Review 和风险授权规则。
+
+
+## 十三、CLI 安全执行与当前能力事实（2026-12-03）
+
+### 13.1 Codex CLI
+
+自动化 Adapter 使用：
+- Reviewer / Planner：`codex exec --ephemeral --sandbox read-only --ask-for-approval never`
+- Implementer / Tester：`codex exec --ephemeral --sandbox workspace-write --ask-for-approval never`
+- 写入模式显式覆盖 `sandbox_workspace_write.network_access=false`
+- 固定 `--cd` 到授权 worktree；按需使用 `--output-schema`
+
+禁止 `--yolo`、`--full-auto`、`danger-full-access` 和绕过审批参数。Codex CLI 的 `--help` 只用于能力探测，不证明实际 OS sandbox 已生效。
+
+### 13.2 Antigravity CLI
+
+- 使用 `--print`、`--mode`、`--sandbox`、`--model`、`--effort`、`--output-format json` 和 `--print-timeout`。
+- AGY Extra High effort 值为 `xhigh`。
+- Auto-mode 版本门槛：macOS/Linux CLI 1.3.5+，Windows CLI 1.4.4+；但账户资格、Windows OS build 和沙箱能力必须另行核验。
+- headless auto-mode 在沙箱不可用时可能回退到默认模式；请求 `--sandbox` 不是沙箱成功证明。
+- fine-grained permissions 要求 deny `unsandboxed(*)`、`read_url(*)`、`execute_url(*)`、`mcp(*)` 和高风险命令；当前 Windows Adapter 直接 BLOCKED，等待 Windows permission/sandbox provider。
+- 不允许使用 `--dangerously-skip-permissions`。
+
+### 13.3 本轮代码交付
+
+`runtime/cli/codex.py`、`runtime/cli/antigravity.py`、`runtime/os_adapter.py`、`runtime/security/` 和 `runtime/state/lease.py` 已建立安全底座。当前没有可信 Sandbox Provider，所有真实 Agent 执行仍 fail closed。详细验收状态见 [安全底座实施与验收](自动化执行安全底座实施与验收.md)。
