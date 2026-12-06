@@ -70,10 +70,10 @@ quality_gates:
   reviewer_must_exclude_all_artifact_authors: true
 
 human_gates:
-  - strategy_rule_or_threshold_changes
-  - indicator_parameter_changes
-  - account_or_funds_boundary_changes
-  - risk_release_logic_changes
+  - strategy_rule_change
+  - indicator_threshold_change
+  - account_or_funds_boundary_change
+  - risk_release_logic_change
   - historical_data_rewrite
   - production_ddl_or_data_write
   - real_trading_or_broker_order

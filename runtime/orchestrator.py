@@ -106,9 +106,28 @@ class RuntimeOrchestrator:
             return GoalResult(task_id, "BLOCKED", ("Project Adapter execution is disabled.",))
         if self.state_store.project_root != project.project_root.resolve():
             return GoalResult(task_id, "BLOCKED", ("Runtime state root does not match the trusted Project Adapter root.",))
-        # Until an independently verified host-owned Secure Executor exists,
-        # injected readiness, approval and executor objects are not a trust root.
-        # Never invoke their methods, even when execution_enabled is true.
-        return GoalResult(task_id, "BLOCKED", (
-            "No trusted Secure Executor is registered; host sandbox, identity, approval and fencing are not verified.",
-        ))
+        # Only a host-minted SecureGoalExecutor (verified via process-local factory token)
+        # may execute. Arbitrary injected readiness, approval, and executor objects are
+        # never trusted and never invoked.
+        from runtime.executor import SecureGoalExecutor
+
+        if not isinstance(self.executor, SecureGoalExecutor) or not self.executor._verify_host_authenticity():
+            return GoalResult(task_id, "BLOCKED", (
+                "No trusted Secure Executor is registered; host sandbox, identity, approval and fencing are not verified.",
+            ))
+        try:
+            plan = self.state_store.read_plan(task_id)
+            state, _, _ = self.state_store.read_state(task_id)
+            plan_sha256 = str(state.get("plan_sha256", ""))
+        except Exception as exc:
+            return GoalResult(task_id, "BLOCKED", (f"Frozen plan or state verification failed: {exc}",))
+
+        status, reasons, details = self.executor.execute_secure(
+            task_id=task_id,
+            plan=plan,
+            plan_sha256=plan_sha256,
+            project=project,
+            store=self.state_store,
+            approval_ref=approval_ref,
+        )
+        return GoalResult(task_id, status, reasons, execution_result=details)

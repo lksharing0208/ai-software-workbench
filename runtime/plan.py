@@ -60,9 +60,19 @@ class ExecutionPlan:
     workflow_mode: str = "AUTOMATED"
     status: str = "PLANNED"
     created_at: str = ""
+    execution_topology: Optional[str] = None
+    plan_revision: int = 1
+
+    def __post_init__(self) -> None:
+        if not self.created_at:
+            object.__setattr__(
+                self,
+                "created_at",
+                datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            )
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "task_id": self.task_id,
             "project_id": self.project_id,
             "domain_id": self.domain_id,
@@ -77,8 +87,13 @@ class ExecutionPlan:
             "forbidden_actions": list(self.forbidden_actions),
             "workflow_mode": self.workflow_mode,
             "status": self.status,
-            "created_at": self.created_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "created_at": self.created_at,
         }
+        if self.execution_topology is not None:
+            data["execution_topology"] = self.execution_topology
+        if self.plan_revision != 1:
+            data["plan_revision"] = self.plan_revision
+        return data
 
     @classmethod
     def from_dict(cls, value: dict) -> "ExecutionPlan":
@@ -126,6 +141,8 @@ class ExecutionPlan:
             workflow_mode=value.get("workflow_mode", "AUTOMATED"),
             status=value.get("status", "PLANNED"),
             created_at=value.get("created_at", ""),
+            execution_topology=value.get("execution_topology"),
+            plan_revision=int(value.get("plan_revision", 1)),
         )
 
 
@@ -141,10 +158,14 @@ class PlanValidator:
             raise PlanValidationError("Project Adapter does not enable planning.")
         if project.branch_policy != "main_only":
             raise PlanValidationError("Only the main-only branch policy is supported.")
-        if plan.engine_mode not in {"HYBRID", "GPT", "GEMINI"}:
-            raise PlanValidationError("engine_mode must be HYBRID, GPT or GEMINI.")
-        if plan.terminal_topology not in {"SINGLE", "MULTI"}:
-            raise PlanValidationError("terminal_topology must be SINGLE or MULTI.")
+        if plan.engine_mode not in {"HYBRID", "GPT", "GEMINI", "GPT_FULL", "GEMINI_FULL"}:
+            raise PlanValidationError("engine_mode must be HYBRID, GPT/GPT_FULL or GEMINI/GEMINI_FULL.")
+        if plan.execution_topology is not None and plan.execution_topology not in {
+            "CODEX_ANTIGRAVITY", "CODEX_ONLY", "ANTIGRAVITY_ONLY",
+        }:
+            raise PlanValidationError("execution_topology must be CODEX_ANTIGRAVITY, CODEX_ONLY or ANTIGRAVITY_ONLY.")
+        if plan.terminal_topology not in {"SINGLE", "MULTI", "SINGLE_TERMINAL", "MULTI_TERMINAL"}:
+            raise PlanValidationError("terminal_topology must be SINGLE/SINGLE_TERMINAL or MULTI/MULTI_TERMINAL.")
         if plan.terminal_layout not in {"WEB", "CLIENT", "MIXED"}:
             raise PlanValidationError("terminal_layout must be WEB, CLIENT or MIXED.")
         if project.state_root != "automation/handoffs" or project.plan_root != "automation/plans":

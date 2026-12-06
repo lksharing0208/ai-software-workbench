@@ -4,12 +4,13 @@ import ctypes
 import os
 import signal
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Optional, Sequence
+from typing import Callable, Mapping, Optional, Sequence
 
-from runtime.security.sandbox import SandboxCapability, require_sandbox
+from runtime.security.sandbox import MacOSSandboxProbe, SandboxCapability, require_sandbox
 
 
 DANGEROUS_ARGUMENTS = frozenset({
@@ -36,6 +37,12 @@ class ExecutionSpec:
     pass_env: Sequence[str] = ()
     extra_env: Optional[Mapping[str, str]] = None
     terminate_grace_seconds: float = 3.0
+    lease_check: Optional[Callable[[], None]] = None
+    lease_poll_interval: float = 0.2
+    project_root: Optional[Path] = None
+    deny_read_paths: Sequence[Path] = ()
+    require_os_wrap: bool = False
+    max_output_bytes: int = 4 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -198,7 +205,34 @@ class ProcessSupervisor:
         root = spec.workspace_root.resolve()
         if not cwd.is_dir() or not _within_workspace(cwd, root):
             raise ExecutionBlocked("Process cwd must be an existing directory inside the approved worktree.")
-        require_sandbox(spec.sandbox, root, spec.operation)
+        cap = require_sandbox(spec.sandbox, root, spec.operation)
+        launch_argv = list(spec.argv)
+        if cap.provider == "macos-seatbelt":
+            argv0 = Path(launch_argv[0])
+            # Reject caller-supplied /usr/bin/sandbox-exec pre-wrapping so callers cannot
+            # smuggle a permissive Seatbelt profile (CR-04-R2). Always wrap with our
+            # authoritative profile instead.
+            try:
+                is_system_sandbox = argv0.resolve() == Path("/usr/bin/sandbox-exec").resolve()
+            except OSError:
+                is_system_sandbox = False
+            if is_system_sandbox:
+                raise ExecutionBlocked(
+                    "Callers must not pre-wrap commands with /usr/bin/sandbox-exec; "
+                    "ProcessSupervisor applies the authoritative Seatbelt profile."
+                )
+            launch_argv = list(
+                MacOSSandboxProbe.wrap_command(
+                    launch_argv,
+                    root,
+                    deny_read_paths=spec.deny_read_paths,
+                    project_root=spec.project_root,
+                )
+            )
+        elif spec.require_os_wrap:
+            raise ExecutionBlocked(
+                f"Production OS sandbox wrapping is unavailable for sandbox provider: {cap.provider}"
+            )
 
         env = _safe_environment(spec.pass_env, spec.extra_env)
         creationflags = 0
@@ -213,7 +247,7 @@ class ProcessSupervisor:
         started = time.monotonic()
         try:
             proc = subprocess.Popen(
-                list(spec.argv),
+                launch_argv,
                 cwd=str(cwd),
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -236,18 +270,87 @@ class ProcessSupervisor:
 
         timed_out = False
         tree_terminated = False
+        lease_lost_error: Optional[BaseException] = None
         try:
-            try:
-                stdout, stderr = proc.communicate(timeout=spec.timeout_seconds)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                tree_terminated = self._terminate_tree(proc, spec.terminate_grace_seconds, job)
+            if spec.lease_check is None:
                 try:
-                    stdout, stderr = proc.communicate(timeout=spec.terminate_grace_seconds)
+                    stdout, stderr = proc.communicate(timeout=spec.timeout_seconds)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    tree_terminated = self._terminate_tree(proc, spec.terminate_grace_seconds, job)
+                    try:
+                        stdout, stderr = proc.communicate(timeout=spec.terminate_grace_seconds)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        stdout, stderr = proc.communicate()
+                        tree_terminated = False
+            else:
+                # Drain stdout/stderr concurrently on daemon threads so children writing
+                # >64KB never deadlock on OS pipe buffers while polling lease_check (SR-06).
+                out_chunks: list[str] = []
+                err_chunks: list[str] = []
+
+                def _drain(stream, sink: list[str], limit: int) -> None:
+                    total = 0
+                    try:
+                        while True:
+                            chunk = stream.read(8192)
+                            if not chunk:
+                                break
+                            if total < limit:
+                                take = chunk[: limit - total]
+                                sink.append(take)
+                                total += len(take)
+                    except OSError:
+                        pass
+
+                t_out = threading.Thread(
+                    target=_drain, args=(proc.stdout, out_chunks, spec.max_output_bytes), daemon=True
+                )
+                t_err = threading.Thread(
+                    target=_drain, args=(proc.stderr, err_chunks, spec.max_output_bytes), daemon=True
+                )
+                t_out.start()
+                t_err.start()
+
+                deadline = started + spec.timeout_seconds
+                poll_step = max(0.05, min(spec.lease_poll_interval, 1.0))
+                while proc.poll() is None:
+                    try:
+                        spec.lease_check()
+                    except BaseException as exc:
+                        lease_lost_error = exc
+                        tree_terminated = self._terminate_tree(proc, spec.terminate_grace_seconds, job)
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        timed_out = True
+                        tree_terminated = self._terminate_tree(proc, spec.terminate_grace_seconds, job)
+                        break
+                    try:
+                        proc.wait(timeout=min(poll_step, remaining))
+                    except subprocess.TimeoutExpired:
+                        continue
+                try:
+                    proc.wait(timeout=spec.terminate_grace_seconds)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-                    stdout, stderr = proc.communicate()
+                    proc.wait()
                     tree_terminated = False
+                t_out.join(timeout=spec.terminate_grace_seconds)
+                t_err.join(timeout=spec.terminate_grace_seconds)
+                for pipe in (proc.stdout, proc.stderr):
+                    if pipe is not None:
+                        try:
+                            pipe.close()
+                        except OSError:
+                            pass
+                stdout = "".join(out_chunks)
+                stderr = "".join(err_chunks)
+                if lease_lost_error is not None:
+                    raise ExecutionBlocked(
+                        f"Writer lease lost during execution (tree_terminated={tree_terminated}): {lease_lost_error}"
+                    ) from lease_lost_error
             if not timed_out:
                 if os.name == "nt":
                     # Closing a KILL_ON_JOB_CLOSE job terminates any descendants left after the leader exits.
@@ -265,6 +368,12 @@ class ProcessSupervisor:
                 process_tree_terminated=tree_terminated,
             )
         finally:
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None and not pipe.closed:
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
             if job is not None:
                 job.close()
 

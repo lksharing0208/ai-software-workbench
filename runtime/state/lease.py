@@ -392,6 +392,74 @@ class LeaseManager:
     def release(self, task_id: str, lease_id: str, fencing_token: int) -> LeaseGrant:
         return self._mutate(task_id, lease_id, fencing_token, release=True)
 
+    def retarget_lease(
+        self,
+        task_id: str,
+        lease_id: str,
+        fencing_token: int,
+        *,
+        owner: str,
+        workspace_root: Path,
+        scope: Sequence[Path],
+        ttl_seconds: int = 900,
+    ) -> LeaseGrant:
+        """Atomically retarget a held lease's workspace/scope under lock without ever releasing to free (CR-02)."""
+        if not owner.strip() or ttl_seconds < 30 or ttl_seconds > 86400:
+            raise LeaseError("owner is required and lease TTL must be between 30 and 86400 seconds.")
+        state_path = self._state_path(task_id)
+        workspace = Path(workspace_root).resolve()
+        if not any(_is_within(workspace, root) for root in self.workspace_roots):
+            raise LeaseError("Workspace root is not in the project Adapter's trusted repository allowlist.")
+        normalized_scope: list[str] = []
+        for item in scope:
+            resolved = Path(item).resolve() if Path(item).is_absolute() else (workspace / item).resolve()
+            try:
+                relative = resolved.relative_to(workspace)
+            except ValueError as exc:
+                raise LeaseError("Writer scope escapes the approved workspace.") from exc
+            normalized_scope.append(relative.as_posix() or ".")
+        if not normalized_scope:
+            raise LeaseError("Writer lease requires a non-empty file scope.")
+
+        with _exclusive_lock(self._lock_path()):
+            state, raw = _read_json(state_path)
+            lease = state.get("writer_lease") or {}
+            if lease.get("status") != "held" or lease.get("lease_id") != lease_id:
+                raise LeaseConflict("Writer lease is no longer held by this worker.")
+            if lease.get("fencing_token") != fencing_token:
+                raise LeaseConflict("Writer lease fencing token is stale.")
+            now = dt.datetime.now(dt.timezone.utc)
+            if _timestamp(lease.get("expires_at", "")) <= now:
+                raise LeaseConflict("Writer lease has expired.")
+
+            handoff = state.setdefault("handoff", {})
+            next_token = max(int(handoff.get("lease_fencing_token", 0)), int(fencing_token)) + 1
+            now_iso = now.isoformat().replace("+00:00", "Z")
+            expires_at = (now + dt.timedelta(seconds=ttl_seconds)).isoformat().replace("+00:00", "Z")
+            lease.update({
+                "status": "held",
+                "fencing_token": next_token,
+                "owner": owner,
+                "workspace_id": hashlib.sha256(str(workspace).encode("utf-8")).hexdigest(),
+                "scope": normalized_scope,
+                "heartbeat_at": now_iso,
+                "expires_at": expires_at,
+            })
+            state["writer_lease"] = lease
+            handoff["lease_fencing_token"] = next_token
+            new_revision, new_sha = self._commit_state(state_path, state, raw)
+            return LeaseGrant(
+                task_id=task_id,
+                lease_id=lease_id,
+                fencing_token=next_token,
+                owner=owner,
+                workspace_root=str(workspace),
+                scope=tuple(normalized_scope),
+                expires_at=expires_at,
+                state_revision=new_revision,
+                state_sha256=new_sha,
+            )
+
     def assert_current(
         self,
         task_id: str,

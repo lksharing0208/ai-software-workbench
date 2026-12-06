@@ -509,9 +509,8 @@ class TrackTests(unittest.TestCase):
                 str(self.repo),
                 "--task-id",
                 "TASK-20261202-ONE",
-                "--runtime-model-id",
+                "--last-model-id",
                 "gemini-4-carbon-medium",
-                "--identity-verified",
             ],
             capture_output=True,
             text=True,
@@ -520,10 +519,10 @@ class TrackTests(unittest.TestCase):
         st1 = json.loads(
             (self.repo / "handoffs/TASK-20261202-ONE/state.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(st1["last_hop"]["runtime_model_id"], "gemini-4-carbon-medium")
-        self.assertTrue(st1["last_hop"]["identity_verified"])
+        self.assertEqual(st1["last_hop"]["requested_model_id"], "gemini-4-carbon-medium")
+        self.assertFalse(st1["last_hop"]["identity_verified"])
 
-        # Attempting to overwrite ACTIVE_TASK with a different task ID while ONE is RUNNING must fail
+        # Creating a second task while ONE is active must NOT steal ACTIVE_TASK.json
         r2 = subprocess.run(
             [
                 sys.executable,
@@ -536,10 +535,13 @@ class TrackTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        self.assertNotEqual(r2.returncode, 0)
-        self.assertIn("Active non-terminal task", r2.stderr)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        active_after = json.loads(
+            (self.repo / "handoffs/ACTIVE_TASK.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(active_after["active_task_id"], "TASK-20261202-ONE")
 
-        # Updating same task increments state_revision; adding high-confidence secret in diff blocks export
+        # Adding high-confidence secret in diff blocks evidence export (fail-closed)
         (self.repo / "file.txt").write_text(
             "api_key = sk-proj-1234567890abcdefghijklmnop\n", encoding="utf-8"
         )
@@ -550,13 +552,13 @@ class TrackTests(unittest.TestCase):
                 "--project-root",
                 str(self.repo),
                 "--task-id",
-                "TASK-20261202-ONE",
+                "TASK-20261202-THREE",
             ],
             capture_output=True,
             text=True,
         )
         self.assertNotEqual(r3.returncode, 0)
-        self.assertIn("High-confidence credential detected", r3.stderr)
+        self.assertIn("sensitive content blocked", r3.stderr)
 
 
 if __name__ == "__main__":

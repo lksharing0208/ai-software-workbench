@@ -14,12 +14,13 @@ _TASK_ID_RE = re.compile(r"^TASK-[0-9]{8}-[A-Z0-9-]+$")
 _ALLOWED_PATCH_FIELDS = frozenset({
     "task_status", "current_step_id", "completed_steps", "blocked_reason",
     "approval_ref", "approved_at", "review_status", "last_error", "updated_by",
+    "plan_sha256", "plan_revision", "plan_history", "baseline",
 })
 _TRANSITIONS = {
-    "PLANNED": {"APPROVED", "BLOCKED"},
-    "APPROVED": {"EXECUTING", "BLOCKED"},
+    "PLANNED": {"PLANNED", "APPROVED", "BLOCKED"},
+    "APPROVED": {"PLANNED", "EXECUTING", "BLOCKED"},
     "EXECUTING": {"WAITING_REVIEW", "BLOCKED", "FAILED"},
-    "WAITING_REVIEW": {"EXECUTING", "COMPLETED", "BLOCKED"},
+    "WAITING_REVIEW": {"PLANNED", "EXECUTING", "COMPLETED", "BLOCKED"},
     "BLOCKED": {"PLANNED", "APPROVED", "FAILED"},
     "FAILED": {"PLANNED"},
     "COMPLETED": set(),
@@ -143,6 +144,90 @@ class RuntimeStateStore:
             ):
                 raise LeaseError("completed_steps must be a string array.")
             state.update(dict(patch))
+            handoff["previous_state_sha"] = digest
+            handoff["state_revision"] = revision + 1
+            state["handoff"] = handoff
+            state_raw = _atomic_write_json(state_path, state)
+        return state, handoff["state_revision"], hashlib.sha256(state_raw).hexdigest()
+
+    def refine_plan(
+        self,
+        new_plan: ExecutionPlan,
+        *,
+        feedback: str,
+        expected_revision: int,
+        expected_sha256: str,
+    ) -> tuple[dict[str, Any], int, str]:
+        """Freeze a new plan revision, archive prior plan, and invalidate prior approval/review."""
+        if not feedback.strip():
+            raise LeaseError("Refinement requires non-empty feedback.")
+        state_path, plan_path = self._paths(new_plan.task_id)
+        with _exclusive_lock(self._lock_path()):
+            state, raw = _read_json(state_path)
+            handoff = state.get("handoff") or {}
+            revision = handoff.get("state_revision")
+            digest = hashlib.sha256(raw).hexdigest()
+            if revision != expected_revision or digest != expected_sha256:
+                raise LeaseConflict("Runtime state CAS conflict during plan refine.")
+            if state.get("task_status") in {"EXECUTING", "COMPLETED"}:
+                raise LeaseConflict(f"Cannot refine task in status {state.get('task_status')}.")
+            lease = state.get("writer_lease") or {}
+            if lease.get("status") not in {"free", None}:
+                raise LeaseConflict("Cannot refine task while writer lease is held.")
+
+            # Block refine if unresolved promotion journal intents exist (CR-07)
+            from runtime.state.promotion import PromotionJournal
+
+            unresolved = PromotionJournal(self.project_root, new_plan.task_id).unresolved_intents()
+            if unresolved:
+                raise LeaseConflict(
+                    f"Cannot refine task while unresolved promotion journal intent "
+                    f"({unresolved[0]['journal_id']}) exists."
+                )
+
+            prev_plan_rev = int(state.get("plan_revision", 1))
+            prev_plan_sha = state.get("plan_sha256")
+            if plan_path.is_file():
+                prev_obj, prev_raw = _read_json(plan_path)
+                actual_prev_sha = hashlib.sha256(prev_raw).hexdigest()
+                if not prev_plan_sha or actual_prev_sha != prev_plan_sha:
+                    raise LeaseConflict(
+                        "Frozen plan SHA mismatch during refine; plan tampering or drift detected."
+                    )
+                archive_path = checked_path(
+                    self.project_root,
+                    plan_path.parent / f"plan-v{prev_plan_rev}.json",
+                )
+                if not archive_path.exists():
+                    _atomic_write_json(archive_path, prev_obj)
+
+            next_plan_rev = prev_plan_rev + 1
+            plan_payload = new_plan.to_dict()
+            plan_payload["plan_revision"] = next_plan_rev
+            plan_raw = _atomic_write_json(plan_path, plan_payload)
+            new_plan_sha = hashlib.sha256(plan_raw).hexdigest()
+
+            history = list(state.get("plan_history", []))
+            history.append({
+                "plan_revision": prev_plan_rev,
+                "plan_sha256": prev_plan_sha,
+                "feedback": feedback.strip(),
+            })
+            state.update({
+                "task_status": "PLANNED",
+                "plan_sha256": new_plan_sha,
+                "plan_revision": next_plan_rev,
+                "plan_history": history,
+                "approval_ref": None,
+                "review_status": "INVALIDATED_BY_REFINE",
+                "completed_steps": [],
+                "current_step_id": None,
+                "blocked_reason": None,
+                "baseline": {
+                    item.repository_id: {"branch": item.branch, "sha": item.sha}
+                    for item in new_plan.repositories
+                },
+            })
             handoff["previous_state_sha"] = digest
             handoff["state_revision"] = revision + 1
             state["handoff"] = handoff
