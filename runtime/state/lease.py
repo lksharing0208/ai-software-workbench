@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Optional, Sequence
 
+from runtime.state.paths import automation_root, checked_path
+
 
 _TASK_ID_RE = re.compile(r"^TASK-[0-9]{8}-[A-Z0-9-]+$")
 
@@ -205,12 +207,10 @@ class LeaseManager:
         workspace_roots: Sequence[Path] = (),
     ) -> None:
         self.project_root = Path(project_root).resolve()
-        candidate = Path(state_root)
-        self.state_root = (candidate if candidate.is_absolute() else self.project_root / candidate).resolve()
         try:
-            self.state_root.relative_to(self.project_root)
+            self.state_root = automation_root(self.project_root, state_root, "handoffs")
         except ValueError as exc:
-            raise LeaseError("Automation state_root must remain inside project_root.") from exc
+            raise LeaseError(str(exc)) from exc
         self.workspace_roots = tuple(Path(item).resolve() for item in (workspace_roots or (self.project_root,)))
         if not self.workspace_roots:
             raise LeaseError("At least one trusted workspace root is required.")
@@ -220,10 +220,33 @@ class LeaseManager:
             raise LeaseError("task_id must match TASK-YYYYMMDD-TOPIC.")
         path = self.state_root / task_id / "state.json"
         try:
-            path.parent.resolve().relative_to(self.state_root)
+            automation_root(self.project_root, self.state_root, "handoffs")
+            return checked_path(self.project_root, path)
         except ValueError as exc:
-            raise LeaseError("Task state path escapes the automation state root.") from exc
-        return path
+            raise LeaseError(str(exc)) from exc
+
+    def _lock_path(self) -> Path:
+        try:
+            automation_root(self.project_root, self.state_root, "handoffs")
+            return checked_path(self.project_root, self.state_root / ".lease.lock")
+        except ValueError as exc:
+            raise LeaseError(str(exc)) from exc
+
+    def _assert_no_other_writer(self, task_id: str) -> None:
+        # Conservative first implementation: serialize every automation writer
+        # in this project state root. Expired foreign tasks require reconciliation.
+        for directory in self.state_root.iterdir():
+            if directory.name == task_id or not _TASK_ID_RE.fullmatch(directory.name):
+                continue
+            other = self._state_path(directory.name)
+            if not other.is_file():
+                raise LeaseConflict("Another automation task has incomplete state.")
+            state, _ = _read_json(other)
+            if state.get("task_id") != directory.name:
+                raise LeaseConflict("Another automation task has inconsistent state identity.")
+            lease = state.get("writer_lease")
+            if not isinstance(lease, dict) or lease.get("status") != "free":
+                raise LeaseConflict("Another automation task has a held, expired or unknown writer lease.")
 
     @staticmethod
     def _revision(state: dict[str, Any]) -> int:
@@ -272,8 +295,9 @@ class LeaseManager:
         if not normalized_scope:
             raise LeaseError("Writer lease requires a non-empty file scope.")
 
-        with _exclusive_lock(self.state_root / ".lease.lock"):
-            state, raw = _read_json(state_path)
+        with _exclusive_lock(self._lock_path()):
+            self._assert_no_other_writer(task_id)
+            state, raw = _read_json(self._state_path(task_id))
             if state.get("task_id") not in {None, task_id}:
                 raise LeaseConflict("Task state task_id does not match the requested lease.")
             revision = self._revision(state)
@@ -336,7 +360,7 @@ class LeaseManager:
         release: bool = False,
     ) -> LeaseGrant:
         state_path = self._state_path(task_id)
-        with _exclusive_lock(self.state_root / ".lease.lock"):
+        with _exclusive_lock(self._lock_path()):
             state, raw = _read_json(state_path)
             lease = state.get("writer_lease") or {}
             if lease.get("status") != "held" or lease.get("lease_id") != lease_id:
@@ -377,8 +401,15 @@ class LeaseManager:
         workspace_root: Path,
     ) -> None:
         state_path = self._state_path(task_id)
-        with _exclusive_lock(self.state_root / ".lease.lock"):
-            state, _ = _read_json(state_path)
+        with _exclusive_lock(self._lock_path()):
+            state, _ = _read_json(self._state_path(task_id))
+            self._validate_current(state, task_id, lease_id, fencing_token, target_path, workspace_root)
+
+    @staticmethod
+    def _validate_current(
+        state: dict[str, Any], task_id: str, lease_id: str, fencing_token: int,
+        target_path: Path, workspace_root: Path,
+    ) -> None:
         if state.get("task_id") not in {None, task_id}:
             raise LeaseConflict("Task state task_id does not match the requested lease.")
         lease = state.get("writer_lease") or {}

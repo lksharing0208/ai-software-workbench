@@ -35,3 +35,11 @@
 ## 当前禁止事项
 
 没有可信 Sandbox Provider、ApprovalProvider、GoalExecutor 和跨平台验收前，不得调用模型进行无人值守代码写入，不得执行 CI/CD、push/merge、生产写入、真实交易或资金操作。
+
+
+## 安全整改候审状态
+
+- 独立状态根只接受 automation/handoffs、automation/plans，拒绝别名、链接及直接指向交互式 handoffs。此检查仅用于可信宿主，不能替代 OS 隔离。
+- 同一个自动化状态根内保守地串行所有 writer；跨项目/跨主机仓库互斥、文件晋升原子 fencing、失租终止仍未实现。
+- 公共 execute_goal 禁止调用注入式任意 Executor，即使它自报 VERIFIED；保留 plan-only。
+- runtime.commands.RuntimeCommands 提供宿主调用 plan/status/resume/goal API；不提供原生 CLI 或未经审查的 Adapter 导入。goal 当前只报告 BLOCKED。

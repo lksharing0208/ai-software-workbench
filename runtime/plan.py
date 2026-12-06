@@ -147,6 +147,8 @@ class PlanValidator:
             raise PlanValidationError("terminal_topology must be SINGLE or MULTI.")
         if plan.terminal_layout not in {"WEB", "CLIENT", "MIXED"}:
             raise PlanValidationError("terminal_layout must be WEB, CLIENT or MIXED.")
+        if project.state_root != "automation/handoffs" or project.plan_root != "automation/plans":
+            raise PlanValidationError("Project Adapter must use the independent automation state roots.")
         if plan.workflow_mode != "AUTOMATED" or plan.status != "PLANNED":
             raise PlanValidationError("New plans must start in AUTOMATED / PLANNED state.")
         if not plan.goal.strip() or not plan.steps:
@@ -156,6 +158,10 @@ class PlanValidator:
         plan_repo_ids = [item.repository_id for item in plan.repositories]
         if not plan_repo_ids or len(plan_repo_ids) != len(set(plan_repo_ids)):
             raise PlanValidationError("Plan repositories must be non-empty and unique.")
+        if len(project_repositories) != len(project.repositories):
+            raise PlanValidationError("Project Adapter repository IDs must be unique.")
+        if len({repo.path.resolve() for repo in plan.repositories}) != len(plan.repositories):
+            raise PlanValidationError("Plan repository paths must be unique.")
         if not set(plan.human_gates).issubset(set(project.human_gates)):
             raise PlanValidationError("Plan references a human gate outside the Project Adapter.")
         if not set(project.forbidden_actions).issubset(set(plan.forbidden_actions)):

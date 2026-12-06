@@ -46,6 +46,17 @@ from runtime.tools.cli_bridge import invoke, models
 VERDICT = ROOT / "templates/review-verdict.schema.json"
 
 
+LEGACY_TRACK_BLOCKED = (
+    "TRACK_B_LEGACY_DISABLED: main-only/state isolation and secure executor "
+    "are not verified; use the independent Runtime plan-only path."
+)
+
+
+def _reject_legacy_track() -> None:
+    """No configuration, environment variable or caller opt-in can reopen this entry."""
+    raise Blocked(LEGACY_TRACK_BLOCKED)
+
+
 def load(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -77,7 +88,8 @@ def auto_explore_spec(
     goal_text: str,
     prior_plan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Deterministically gather repository file tree metadata and call Explorer to build scope JSON."""
+    """Legacy Explorer is disabled before repository access or model calls."""
+    _reject_legacy_track()
     repo_trees: dict[str, list[str]] = {}
     for alias, item in cfg["repos"].items():
         repo_root = (cfgpath.parent / item["path"]).resolve(strict=True)
@@ -135,6 +147,7 @@ class Run:
         self.routes: dict[str, str] = {}
 
     def save(self, stage: str | None = None) -> None:
+        _reject_legacy_track()
         if stage:
             self.state["auto_stage"] = stage
         persist(self.task, self.plan, self.state)
@@ -348,6 +361,7 @@ class Run:
         raise Blocked("design review limit")
 
     def evidence(self, author: str) -> None:
+        _reject_legacy_track()
         self.save("BUILD_HANDOFF")
         event = next(
             x for x in reversed(self.state["calls"]) if x["stage"] == "IMPLEMENT"
@@ -377,6 +391,7 @@ class Run:
         subprocess.run(argv, check=True, timeout=90)
 
     def quality(self) -> dict[str, Any] | None:
+        _reject_legacy_track()
         self.save("DETERMINISTIC_GATE")
         checks: list[dict[str, Any]] = []
         for alias, tree in self.trees.items():
@@ -413,6 +428,7 @@ class Run:
         return None
 
     def develop(self, design_text: str, domain: str) -> None:
+        _reject_legacy_track()
         s = self.state
         repair = ""
         attempt = 0
@@ -546,6 +562,7 @@ class Run:
             attempt = max(1, attempt + 1)
 
     def deliver(self) -> None:
+        _reject_legacy_track()
         s = self.state
         self.save("DELIVERY")
         for alias, tree in self.trees.items():
@@ -594,6 +611,7 @@ class Run:
         s["auto_status"] = "COMPLETED"
 
     def go(self) -> None:
+        _reject_legacy_track()
         with contextlib.ExitStack() as leases:
             for alias, _ in sorted(self.trees.items()):
                 source = Path(self.cfg["repos"][alias]["source"])
@@ -632,6 +650,7 @@ class Run:
 
 
 def run(args: argparse.Namespace) -> None:
+    _reject_legacy_track()
     cfgpath = args.config.resolve(strict=True)
     cfg = adapter(cfgpath)
     task_id = args.task_id

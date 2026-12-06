@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from runtime.plan import ExecutionPlan
+from runtime.state.paths import automation_root, checked_path
 from runtime.state.lease import LeaseConflict, LeaseError, _atomic_write_json, _exclusive_lock, _read_json
 
 
@@ -35,29 +36,30 @@ class RuntimeStateStore:
         plan_root: Path = Path("automation/plans"),
     ) -> None:
         self.project_root = Path(project_root).resolve()
-        self.state_root = self._resolve_inside_root(state_root)
-        self.plan_root = self._resolve_inside_root(plan_root)
-
-    def _resolve_inside_root(self, value: Path) -> Path:
-        candidate = Path(value)
-        resolved = (candidate if candidate.is_absolute() else self.project_root / candidate).resolve()
         try:
-            resolved.relative_to(self.project_root)
+            self.state_root = automation_root(self.project_root, state_root, "handoffs")
+            self.plan_root = automation_root(self.project_root, plan_root, "plans")
         except ValueError as exc:
-            raise LeaseError("Runtime state and plan roots must remain inside project_root.") from exc
-        return resolved
+            raise LeaseError(str(exc)) from exc
+
+    def _lock_path(self) -> Path:
+        try:
+            automation_root(self.project_root, self.state_root, "handoffs")
+            return checked_path(self.project_root, self.state_root / ".lease.lock")
+        except ValueError as exc:
+            raise LeaseError(str(exc)) from exc
 
     def _paths(self, task_id: str) -> tuple[Path, Path]:
         if not _TASK_ID_RE.fullmatch(task_id):
             raise LeaseError("task_id must match TASK-YYYYMMDD-TOPIC.")
         state_path = self.state_root / task_id / "state.json"
         plan_path = self.plan_root / task_id / "plan.json"
-        for path, root in ((state_path, self.state_root), (plan_path, self.plan_root)):
-            try:
-                path.parent.resolve().relative_to(root)
-            except ValueError as exc:
-                raise LeaseError("Task path escapes the Runtime state root.") from exc
-        return state_path, plan_path
+        try:
+            automation_root(self.project_root, self.state_root, "handoffs")
+            automation_root(self.project_root, self.plan_root, "plans")
+            return checked_path(self.project_root, state_path), checked_path(self.project_root, plan_path)
+        except ValueError as exc:
+            raise LeaseError(str(exc)) from exc
 
     def create(self, plan: ExecutionPlan) -> tuple[dict[str, Any], int, str]:
         state_path, plan_path = self._paths(plan.task_id)
@@ -76,7 +78,7 @@ class RuntimeStateStore:
             "handoff": {"state_revision": 1, "lease_fencing_token": 0},
             "writer_lease": {"status": "free", "fencing_token": 0},
         }
-        with _exclusive_lock(self.state_root / ".lease.lock"):
+        with _exclusive_lock(self._lock_path()):
             if state_path.exists() or plan_path.exists():
                 raise LeaseConflict("Automation task already exists; create-only semantics prevent overwrite.")
             plan_raw = _atomic_write_json(plan_path, plan_payload)
@@ -121,7 +123,7 @@ class RuntimeStateStore:
         if unknown:
             raise LeaseError("Runtime state patch contains protected or unknown fields: " + ", ".join(sorted(unknown)))
         state_path, _ = self._paths(task_id)
-        with _exclusive_lock(self.state_root / ".lease.lock"):
+        with _exclusive_lock(self._lock_path()):
             state, raw = _read_json(state_path)
             handoff = state.get("handoff") or {}
             revision = handoff.get("state_revision")

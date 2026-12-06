@@ -129,6 +129,26 @@ class LeaseManagerTests(unittest.TestCase):
         self.acquire()
         self.assertEqual(before, assistant_state.read_bytes())
 
+    def test_state_root_cannot_alias_assistant(self) -> None:
+        with self.assertRaises(LeaseError):
+            LeaseManager(self.root, state_root=Path("handoffs"))
+
+    def test_cross_task_writer_is_serialized(self) -> None:
+        first = self.acquire()
+        other_id = "TASK-20261203-OTHER"
+        other = self.state_path.parent.parent / other_id / "state.json"
+        other.parent.mkdir()
+        other.write_text(json.dumps({"task_id": other_id, "handoff": {"state_revision": 1},
+                                     "writer_lease": {"status": "free"}}), encoding="utf-8")
+        raw = other.read_bytes()
+        kwargs = dict(expected_revision=1, expected_sha256=hashlib.sha256(raw).hexdigest(),
+                      owner="other", workspace_root=self.workspace, scope=["src"])
+        with self.assertRaises(LeaseConflict):
+            self.manager.acquire(other_id, **kwargs)
+        self.manager.release(self.task_id, first.lease_id, first.fencing_token)
+        second = self.manager.acquire(other_id, **kwargs)
+        self.assertEqual(other_id, second.task_id)
+
     def test_state_root_cannot_escape_project_root(self) -> None:
         with self.assertRaises(LeaseError):
             LeaseManager(self.root, state_root=self.root.parent / "outside")

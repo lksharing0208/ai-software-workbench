@@ -8,7 +8,7 @@ from pathlib import Path
 from runtime.adapters.project import ProjectContext, RepositoryBaseline
 from runtime.orchestrator import RuntimeOrchestrator
 from runtime.plan import ExecutionPlan, PlanValidationError, PlanValidator, TaskStep
-from runtime.state.lease import LeaseConflict
+from runtime.state.lease import LeaseConflict, LeaseError
 from runtime.state.store import RuntimeStateStore
 
 
@@ -188,6 +188,27 @@ class RuntimeOrchestratorTests(unittest.TestCase):
         self.store.create(self.plan)
         self.assertEqual(before, assistant_state.read_bytes())
 
+    def test_state_and_plan_roots_cannot_point_to_assistant(self) -> None:
+        with self.assertRaises(LeaseError):
+            RuntimeStateStore(self.root, state_root=Path("handoffs"))
+        with self.assertRaises(LeaseError):
+            RuntimeStateStore(self.root, plan_root=Path("handoffs"))
+
+    def test_host_command_plan_status_resume_goal(self) -> None:
+        from runtime.commands import RuntimeCommands
+        from unittest.mock import Mock
+
+        provider = Mock()
+        provider.resolve.return_value = self.project
+        commands = RuntimeCommands(provider)
+        commands.plan(self.plan, explicit_user_opt_in=True)
+        status = commands.status(self.project.project_id, self.plan.task_id)
+        self.assertEqual("PLANNED", status["task_status"])
+        self.assertEqual("BLOCKED", commands.resume(
+            self.project.project_id, self.plan.task_id)["execution_status"])
+        self.assertEqual("BLOCKED", commands.goal(
+            self.project.project_id, self.plan.task_id, explicit_user_opt_in=True).status)
+
     def test_plan_requires_explicit_automation_opt_in(self) -> None:
         runtime = RuntimeOrchestrator(self.store)
         with self.assertRaises(PermissionError):
@@ -203,7 +224,7 @@ class RuntimeOrchestratorTests(unittest.TestCase):
         self.assertEqual("BLOCKED", result.status)
         self.assertIn("execution is disabled", result.reasons[0])
 
-    def test_verified_goal_records_approved_and_executing_before_executor(self) -> None:
+    def test_untrusted_injected_providers_cannot_launch_goal(self) -> None:
         from runtime.orchestrator import ApprovalProvider, GoalExecutor, ReadinessProvider, ReadinessReport
 
         class Approved(ApprovalProvider):
@@ -219,7 +240,7 @@ class RuntimeOrchestratorTests(unittest.TestCase):
 
         class Executor(GoalExecutor):
             def execute(self, plan, project):
-                return {"started": True, "task_id": plan.task_id}
+                raise AssertionError("Untrusted executor must not be called")
 
         runtime = RuntimeOrchestrator(
             self.store, readiness_provider=Ready(),
@@ -231,11 +252,11 @@ class RuntimeOrchestratorTests(unittest.TestCase):
             self.plan.task_id, executable_project,
             explicit_user_opt_in=True, approval_ref="verified-host-approval",
         )
-        self.assertEqual("WAITING_REVIEW", result.status)
+        self.assertEqual("BLOCKED", result.status)
         state, _, _ = self.store.read_state(self.plan.task_id)
-        self.assertEqual("WAITING_REVIEW", state["task_status"])
-        self.assertEqual("PENDING", state["review_status"])
-        self.assertEqual("verified-host-approval", state["approval_ref"])
+        self.assertEqual("PLANNED", state["task_status"])
+        self.assertEqual("NOT_STARTED", state["review_status"])
+        self.assertIsNone(state["approval_ref"])
 
     def test_goal_fails_closed_without_trusted_readiness_and_approval(self) -> None:
         from runtime.orchestrator import ApprovalProvider
