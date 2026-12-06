@@ -5,7 +5,7 @@
 > **配套规范**：docs/多模型路由与成本控制规范.md、docs/网页端与客户端协同接力规范.md、docs/基于 LangGraph 的 AI 研发助手演进方案.md  
 > **实施计划**：[多引擎多终端自动化研发实施计划](多引擎多终端自动化研发实施计划.md)  
 > **修订日期**：2026-12-02  
-> **状态**：已完成静态独立 Review；按 F01–F14 修订方案；运行时代码尚未实施  
+> **状态**：已完成静态独立 Review；按 F01–F14 修订方案；已有安全原语及计划内核，正式自动执行仍 BLOCKED（见当前实施状态）  
 > **独立 Review 报告**：[Codex-AGY 双终端全流程自动化研发演进方案独立 Review](reviews/Codex-AGY 双终端全流程自动化研发演进方案独立Review.md)
 
 ---
@@ -63,7 +63,7 @@
 | 多模型路由 | 已有三种模式及跨池路由 | 作为唯一路由策略来源 |
 | build_handoff.py | 已有状态生成和证据打包 | 拆分创建/更新，支持 CAS 和安全合并 |
 | Codex Reviewer Agent | 已有 TOML 配置 | 明确加载、隔离、只读和输出契约 |
-| Runtime / CLI Bridge | 尚未实现 | 分阶段实现 |
+| Runtime / CLI Bridge | 已有计划内核与 CLI 适配代码；另有 Track B Runner | 正式安全链及 main-only 兼容验收 |
 | 状态锁、恢复、熔断 | 现有状态字段不构成并发锁 | 新增真正的租约和恢复机制 |
 | 敏感信息扫描 | 现有过滤不足以覆盖所有 Diff 内容 | 证据打包前强制扫描 |
 
@@ -660,3 +660,10 @@ Schema 变更属于独立实施任务；本次文档修订不直接修改现有 
 ### 13.3 本轮代码交付
 
 `runtime/cli/codex.py`、`runtime/cli/antigravity.py`、`runtime/os_adapter.py`、`runtime/security/` 和 `runtime/state/lease.py` 已建立安全底座。当前没有可信 Sandbox Provider，所有真实 Agent 执行仍 fail closed。详细验收状态见 [安全底座实施与验收](自动化执行安全底座实施与验收.md)。
+
+## 十四、当前插件及执行边界
+
+- 当前基线 `0c4eeb3c786be36abf821d3a4102f4df235215b2` 的 Finance Adapter 为 `planning_only`、`planning_enabled: true`、`execution_enabled: false`。以实际配置及最新独立 Review 为准，不得将早期目标表格当作当前运行事实。
+- `runtime/auto/README.md` 与 `runtime/auto/skills/auto-rd/SKILL.md` 声明 `auto/<TASK_ID>` 特性分支交付，与本方案 main-only、独立 `automation/` 状态根约束冲突。该轨道不作为金融自动化插件执行入口；包括 plan/goal/refine 在任何副作用前阻断，直到 Runtime 完成兼容整改、真实验证和独立签署。不改变现有交互式助手或 Track B 源码。
+- 新增 [AI金融自动化研发 Skills 插件](../clients/chatgpt/ai-finance-investment-automation-rd/README.md)，仅提供只读规划、门禁核验、审查与终端接力，不内置 CLI bridge 或自动取得权限。
+- 四阶段执行交接统一见 [实施计划](多引擎多终端自动化研发实施计划.md)；验收事实见安全底座、Runtime 验收及独立 Review 报告。历史交接原文可由固定提交追溯。

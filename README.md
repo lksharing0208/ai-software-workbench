@@ -49,3 +49,5 @@ python3 scripts/package_clients.py
 - [工作台治理与复盘记录](docs/工作台治理与复盘记录.md)
 - [多引擎多终端自动化研发执行架构方案](docs/多引擎多终端自动化研发执行架构方案.md)
 - [多引擎多终端自动化研发实施计划](docs/多引擎多终端自动化研发实施计划.md)
+
+- [AI金融自动化研发独立插件]( clients/chatgpt/ai-finance-investment-automation-rd/README.md)

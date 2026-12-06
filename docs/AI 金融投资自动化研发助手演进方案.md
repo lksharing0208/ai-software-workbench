@@ -2,7 +2,7 @@
 
 > 定位：在保留现有 AI 金融投资研发助手的前提下，新增独立的金融自动化研发流程。
 > 目标仓库：`lksharing0208/ai-software-workbench`。
-> 当前状态：领域适配设计；自动化 Runtime 尚未实现，适配默认关闭。
+> 当前状态：Finance plan-only；计划内核已存在，真实自动写入仍受安全门禁阻断。
 
 ## 一、建设目标
 
@@ -25,7 +25,7 @@
 ## 三、独立自动化 Adapter
 
 新增 `verticals/finance/automation-adapter.yaml`：
-- `enabled: false`，直到通用 Runtime P0/P1 和金融专项门禁完成；
+- `enabled: true`、`planning_enabled: true`、`execution_enabled: false`；执行须待通用 Runtime 安全门禁、独立验证及授权完成；
 - `handoff_root: automation/handoffs`；
 - 计划、任务状态、活动指针、Review 和证据独立保存；
 - 目标仓库从具体 Finance Project Adapter 读取，不在领域包中硬编码猜测；
@@ -89,7 +89,7 @@ AI 交易员专家输出不能代替真实交易员或业务负责人签署。
 
 ## 八、当前状态与禁止事项
 
-当前已有 Finance 领域包和交互式 AI 金融投资研发助手；尚未实现自动化 Runtime、CLI Adapter 和 OS Sandbox Probe。新 Adapter 默认关闭。不得将设计文件视为自动化能力已上线。
+当前已有 Finance 领域包、交互式助手、计划内核和 CLI 安全原语；真实 OS Sandbox、可信身份及正式执行链仍需验证。新 Adapter 仅允许 plan-only。不得将设计文件或插件安装视为自动执行上线。
 
 保持 main-only；不创建新分支；不执行 CI/CD；不自动 push/merge；不自动部署；不执行生产 DDL、资金写入和真实交易。
 
@@ -116,3 +116,9 @@ AI 交易员专家输出不能代替真实交易员或业务负责人签署。
 - 真实交易、账户资金写入、生产 DDL、CI/CD、部署、push/merge 始终禁止。
 
 通用 Runtime 已有 `create_plan` / `execute_goal` API，但尚无 `wb plan` / `wb goal` 命令包装器。当前 `execute_goal` 因 Finance execution disabled、可信 Sandbox/Approval/Model Identity Provider 缺失而 BLOCKED。新增测试尚未执行，不能标记生产就绪。
+
+## 十一、独立 Skills 插件入口
+
+[AI金融自动化研发](../clients/chatgpt/ai-finance-investment-automation-rd/README.md) 提供四个薄 Skills：主控、计划、执行门禁和 Review 交付。`/plan`、`/status`、`/resume`、`/refine` 仅按真实能力规划或只读核验；`/goal` 当前只做执行资格判断，不能启动自动写入。所有命令是对话入口，不宣称已实现原生 CLI slash command。项目业务仓库由真实 Adapter 决定。
+
+现有 `runtime/auto` 的 `auto/<TASK_ID>` 分支交付与 main-only 冲突，禁止插件调用该 Runner；独立状态根、真实 OS 安全链、可信模型身份和审批未关闭前保持 BLOCKED。当前插件不增加底层 Runtime 权限。通用执行与验收统一引用 [Codex-AGY 基线](Codex-AGY%20双终端全流程自动化研发演进方案.md) 和 [实施计划](多引擎多终端自动化研发实施计划.md)。
